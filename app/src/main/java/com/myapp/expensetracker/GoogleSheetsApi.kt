@@ -71,6 +71,8 @@ data class GmailResponse(
     val success: Boolean = false,
     val error: String? = null,
     val labels: List<String?>? = null,
+    /** Missing from script version 2, which only listed "Expense" labels. */
+    val all_labels: Boolean? = null,
     val messages: List<GmailMessage?>? = null,
     val has_more: Boolean? = null
 )

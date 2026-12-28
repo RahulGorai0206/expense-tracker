@@ -1,4 +1,4 @@
-// SCRIPT_VERSION: 2
+// SCRIPT_VERSION: 3
 // (Read by the app to tell which copy is newer. Increase it on every change.)
 
 // ============================================================
@@ -231,9 +231,8 @@ function handleSettings(params) {
 //  GMAIL (read-only: nothing here sends, deletes, moves or marks mail)
 // ============================================================
 
-// Only labels starting with this are ever listed or read, so a leaked API key
-// can't be used to browse the rest of the mailbox.
-var GMAIL_LABEL_PREFIX = "expense";
+// Any label you created can be read, but only by someone with your API key.
+// Mail without a label is never returned.
 var GMAIL_THREAD_BATCH = 50;
 var GMAIL_MAX_THREADS = 1000;
 var GMAIL_MAX_BODY_CHARS = 8000;
@@ -243,19 +242,16 @@ var GMAIL_MAX_BODY_CHARS = 8000;
  * Gmail access before redeploying.
  */
 function authorizeGmail() {
-  console.log("Gmail access granted. Expense labels: " + JSON.stringify(handleGmailLabels().labels));
-}
-
-function isExpenseLabel(name) {
-  return String(name || "").toLowerCase().indexOf(GMAIL_LABEL_PREFIX) === 0;
+  console.log("Gmail access granted. Labels found: " + handleGmailLabels().labels.length);
 }
 
 function handleGmailLabels() {
   var labels = GmailApp.getUserLabels()
     .map(function(label) { return label.getName(); })
-    .filter(isExpenseLabel)
-    .sort();
-  return { success: true, action: "gmail_labels", labels: labels };
+    .sort(function(a, b) { return a.toLowerCase() < b.toLowerCase() ? -1 : 1; });
+  // all_labels tells the app this isn't the older script that only listed
+  // labels starting with "Expense".
+  return { success: true, action: "gmail_labels", labels: labels, all_labels: true };
 }
 
 /**
@@ -265,7 +261,6 @@ function handleGmailLabels() {
  */
 function handleGmailFetch(params) {
   requireParams(params, ["label", "since"]);
-  if (!isExpenseLabel(params.label)) throw new Error("Label not allowed: it must start with Expense");
 
   var label = GmailApp.getUserLabelByName(params.label);
   if (!label) throw new Error("Gmail label not found: " + params.label);

@@ -40,8 +40,13 @@ object GmailClient {
 
     fun isConfigured(context: Context): Boolean = credentials(context) != null
 
-    suspend fun labels(context: Context): List<String> =
-        call(context) { url, key -> api.gmailLabels(url, key) }.labels.orEmpty().filterNotNull()
+    /** [complete] is false when an older script hid some of the labels. */
+    data class Labels(val names: List<String>, val complete: Boolean)
+
+    suspend fun labels(context: Context): Labels =
+        call(context) { url, key -> api.gmailLabels(url, key) }.let {
+            Labels(it.labels.orEmpty().filterNotNull(), it.all_labels == true)
+        }
 
     suspend fun fetch(context: Context, label: String, since: Long, offset: Int): GmailResponse =
         call(context) { url, key -> api.gmailFetch(url, key, label, since, offset, PAGE_SIZE) }

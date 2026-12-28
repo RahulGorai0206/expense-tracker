@@ -545,8 +545,8 @@ the keyword lists or contains an uncompilable regex is rejected outright.
   enabled, and then only to *your* spreadsheet.
 - **Zero servers.** There is no backend. Crash reports are written to a local file and shown in
   Settings — they are never uploaded.
-- **Email is opt-in and narrow.** In Email mode your own Apps Script reads one Gmail label. It refuses
-  any label that doesn't start with `Expense`, and never changes or deletes mail.
+- **Email is opt-in and narrow.** In Email mode your own Apps Script reads only the
+  Gmail label you pick, and never changes or deletes mail.
 - **App lock.** Optional biometric or device-credential gate, re-armed whenever the app is
   backgrounded.
 - **No sensitive logging in release.** HTTP bodies, SMS text and credentials are logged only in

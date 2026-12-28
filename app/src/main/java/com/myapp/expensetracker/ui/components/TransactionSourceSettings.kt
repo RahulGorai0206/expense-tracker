@@ -240,7 +240,7 @@ private fun LabelPickerDialog(
 ) {
     val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
-    var labels by remember { mutableStateOf<List<String>?>(null) }
+    var labels by remember { mutableStateOf<GmailClient.Labels?>(null) }
     var error by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(attempt) {
@@ -276,18 +276,26 @@ private fun LabelPickerDialog(
                         Text("Loading labels...")
                     }
 
-                    loaded.isEmpty() -> Text(
-                        "No labels found. In Gmail, create a label starting with \"Expense\" and a filter that adds it to your bank's emails."
+                    loaded.names.isEmpty() && loaded.complete -> Text(
+                        "No labels found. In Gmail, create a label and a filter that adds it to your bank's emails."
                     )
 
                     else -> {
                         Text(
-                            "Only emails that arrive from now on are read.",
+                            "Choose the label your bank's emails get. Only emails that arrive from now on are read.",
                             style = MaterialTheme.typography.bodyMedium,
                             color = MaterialTheme.colorScheme.onSurfaceVariant
                         )
                         Spacer(modifier = Modifier.height(8.dp))
-                        loaded.forEach { label ->
+                        if (!loaded.complete) {
+                            Text(
+                                "Your script is an older version that only shows labels starting with \"Expense\". Copy the new one from Google Sheets Sync and redeploy it to see them all.",
+                                style = MaterialTheme.typography.bodySmall,
+                                color = MaterialTheme.colorScheme.error
+                            )
+                            Spacer(modifier = Modifier.height(8.dp))
+                        }
+                        loaded.names.forEach { label ->
                             Row(
                                 modifier = Modifier
                                     .fillMaxWidth()
@@ -304,7 +312,7 @@ private fun LabelPickerDialog(
             }
         },
         confirmButton = {
-            if (error != null || loaded?.isEmpty() == true) {
+            if (error != null || loaded?.names?.isEmpty() == true) {
                 Button(onClick = { attempt++ }) { Text("Try again") }
             }
         },

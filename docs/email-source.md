@@ -5,8 +5,9 @@ from a Gmail label instead of reading SMS. Only one source is active at a time.
 
 ## Setup
 
-1. **Gmail:** create a label starting with `Expense`, such as `Expense` or `Expense/HDFC`. Then add a
-   filter (Settings → Filters) that applies it to your bank's alert emails.
+1. **Gmail:** use any label you already have, or create one. Make sure a filter (Settings → Filters)
+   applies it to your bank's alert emails. A label used only for those works best, since other mail
+   under it is checked too.
 2. **Script:** in the app, open Settings → Google Sheets Sync → **Copy Script Code**. Replace all the
    code in your existing Apps Script project and save.
 3. **Permission:** in the script editor, choose `authorizeGmail` in the toolbar and press **Run**, then
@@ -16,9 +17,9 @@ from a Gmail label instead of reading SMS. Only one source is active at a time.
 5. **App:** Settings → Transaction Source → **Email**, then pick the label.
 
 Google's permission screen describes full Gmail access, because that's the only option it offers for
-this kind of script. The script itself only reads, and only labels starting with `Expense`. You can
-check that in [`scripts/apps-script.gs`](../scripts/apps-script.gs). Anyone who has both your script URL
-and API key could read those labels too, so keep them private.
+this kind of script. The script itself only reads, and the app only asks for the label you pick.
+You can check that in [`scripts/apps-script.gs`](../scripts/apps-script.gs). Anyone who has both your
+script URL and API key could read emails under any of your labels, so keep them private.
 
 ## Good to know
 
