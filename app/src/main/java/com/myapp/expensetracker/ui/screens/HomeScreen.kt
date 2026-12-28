@@ -34,11 +34,14 @@ import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.viewmodel.HomeViewModel
 import org.koin.androidx.compose.koinViewModel
 import com.myapp.expensetracker.Transaction
+import com.myapp.expensetracker.TransactionSource
+import com.myapp.expensetracker.TransactionSourceStore
 import com.myapp.expensetracker.ui.components.BudgetEditSheet
 import com.myapp.expensetracker.ui.components.EmptyState
 import com.myapp.expensetracker.ui.components.TransactionListSkeleton
 import com.myapp.expensetracker.ui.components.ManualTransactionBottomSheet
 import com.myapp.expensetracker.ui.components.TransactionListItem
+import com.myapp.expensetracker.worker.EmailSyncWorker
 import kotlinx.coroutines.launch
 import kotlin.math.abs
 
@@ -53,6 +56,8 @@ fun HomeScreen(onTransactionClick: (Transaction) -> Unit, onSeeAllClick: () -> U
     val smartSuggestions by viewModel.smartSuggestions.collectAsState()
     var showManualLog by remember { mutableStateOf(false) }
     var showBudgetEdit by remember { mutableStateOf(false) }
+    val sourceState by remember { TransactionSourceStore.observe(context) }
+        .collectAsState(initial = remember { TransactionSourceStore.current(context) })
 
     if (showManualLog) {
         ManualTransactionBottomSheet(
@@ -425,17 +430,76 @@ fun HomeScreen(onTransactionClick: (Transaction) -> Unit, onSeeAllClick: () -> U
             }
         }
 
-        // Floating Action Button for Manual Log
-        LargeFloatingActionButton(
-            onClick = { showManualLog = true },
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomEnd)
                 .padding(bottom = 140.dp, end = 24.dp),
-            containerColor = MaterialTheme.colorScheme.primaryContainer,
-            contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
-            shape = RoundedCornerShape(24.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp)
         ) {
-            Icon(Icons.Default.Add, contentDescription = "Add Transaction", modifier = Modifier.size(32.dp))
+            FloatingActionButton(
+                onClick = { showManualLog = true },
+                containerColor = MaterialTheme.colorScheme.primaryContainer,
+                contentColor = MaterialTheme.colorScheme.onPrimaryContainer,
+                shape = RoundedCornerShape(18.dp)
+            ) {
+                Icon(Icons.Default.Add, contentDescription = "Add Transaction")
+            }
+            // SMS arrive on their own; only email has something to check.
+            if (sourceState.source == TransactionSource.EMAIL) EmailSyncButton()
+        }
+    }
+}
+
+/** Checks for new bank emails now, instead of waiting for the next scheduled check. */
+@Composable
+private fun EmailSyncButton() {
+    val context = LocalContext.current
+    val isSyncing by remember { EmailSyncWorker.isSyncingNow(context) }
+        .collectAsState(initial = false)
+    // Only a check started from this button reports its result here.
+    var startedHere by remember { mutableStateOf(false) }
+    var wasSyncing by remember { mutableStateOf(false) }
+
+    LaunchedEffect(isSyncing) {
+        if (!isSyncing && wasSyncing && startedHere) {
+            startedHere = false
+            val result = TransactionSourceStore.current(context)
+            val message = result.lastError ?: when (result.lastFound) {
+                0 -> "No new transactions"
+                1 -> "1 new transaction found"
+                else -> "${result.lastFound} new transactions found"
+            }
+            Toast.makeText(context, message, Toast.LENGTH_SHORT).show()
+        }
+        wasSyncing = isSyncing
+    }
+
+    FloatingActionButton(
+        onClick = {
+            if (isSyncing) {
+                // It queues until there's a connection, so say why it's still going.
+                Toast.makeText(
+                    context,
+                    "Still checking, or waiting for internet",
+                    Toast.LENGTH_SHORT
+                ).show()
+            } else {
+                startedHere = true
+                EmailSyncWorker.syncNow(context)
+            }
+        },
+        containerColor = MaterialTheme.colorScheme.secondaryContainer,
+        contentColor = MaterialTheme.colorScheme.onSecondaryContainer,
+        shape = RoundedCornerShape(18.dp)
+    ) {
+        if (isSyncing) {
+            CircularProgressIndicator(
+                modifier = Modifier.size(22.dp),
+                color = MaterialTheme.colorScheme.onSecondaryContainer,
+                strokeWidth = 2.dp
+            )
+        } else {
+            Icon(Icons.Default.Sync, contentDescription = "Check for new emails")
         }
     }
 }
