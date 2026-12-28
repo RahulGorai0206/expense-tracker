@@ -103,6 +103,23 @@ restored on next launch.
 | `balanceLookback` | Characters scanned before a matched amount for `bal`/`balance`, so account balances aren't logged as spending. Range 0–200. |
 | `categories` | Category name → merchant keywords. First matching category wins. |
 
+| `email` | Rules for the [Email source](email-source.md). Separate from everything above, so editing one can't break the other. |
+
+### The `email` section
+
+| Field | Purpose |
+|---|---|
+| `footerMarkers` | Everything after the first one is dropped, once an amount has appeared. |
+| `ignoredSubjectPhrases` / `ignoredPhrases` | Email is skipped: OTPs, statements, declined and upcoming payments. |
+| `debitPhrases` / `creditPhrases` | The one nearest the amount decides the direction. |
+| `weakDebitPhrases` | Mean a debit only when nothing from the two lists above is near. |
+| `amountPatterns` | As above; group 1 is the number. |
+| `nonAmountWords`, `nonAmountLookback` | Words that, this many characters before an amount, mark it as a balance or limit. |
+| `merchantLabels` | Labels in table-style emails ("Merchant Name: ..."). |
+| `merchantPatterns` | Regexes tried in order; group 1 is the merchant. |
+| `rejectedMerchantWords` | A match containing one of these isn't a merchant. |
+| `referencePatterns` | Group 1 is the bank's reference, used to spot two emails about one payment. |
+
 Matching is case-insensitive throughout — write keywords in whatever case reads best.
 
 ---

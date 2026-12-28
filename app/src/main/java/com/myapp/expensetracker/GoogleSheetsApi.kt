@@ -44,7 +44,44 @@ interface GoogleSheetsApi {
         @Field("settings_json") settingsJson: String? = null,
         @Field("api_key") apiKey: String? = null
     ): GoogleSheetResponse
+
+    @FormUrlEncoded
+    @POST
+    suspend fun gmailLabels(
+        @Url url: String,
+        @Field("api_key") apiKey: String,
+        @Field("action") action: String = "gmail_labels"
+    ): GmailResponse
+
+    @FormUrlEncoded
+    @POST
+    suspend fun gmailFetch(
+        @Url url: String,
+        @Field("api_key") apiKey: String,
+        @Field("label") label: String,
+        @Field("since") since: Long,
+        @Field("offset") offset: Int,
+        @Field("limit") limit: Int,
+        @Field("action") action: String = "gmail_fetch"
+    ): GmailResponse
 }
+
+// Element types are nullable: Gson fills these in without Kotlin's null checks.
+data class GmailResponse(
+    val success: Boolean = false,
+    val error: String? = null,
+    val labels: List<String?>? = null,
+    val messages: List<GmailMessage?>? = null,
+    val has_more: Boolean? = null
+)
+
+data class GmailMessage(
+    val id: String? = null,
+    val sender: String? = null,
+    val subject: String? = null,
+    val date: Long? = null,
+    val body: String? = null
+)
 
 data class GoogleSheetResponse(
     val success: Boolean,

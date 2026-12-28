@@ -43,9 +43,11 @@ class SmsMonitorService : Service() {
         private const val TAG = "SmsMonitorService"
         private const val CHANNEL_ID = "sms_monitor_channel"
         private const val NOTIFICATION_ID = 9999
-        private const val PREF_LAST_SMS_ID = "last_processed_sms_id"
+        internal const val PREF_LAST_SMS_ID = "last_processed_sms_id"
 
+        /** Does nothing while transactions come from email. */
         fun start(context: Context) {
+            if (TransactionSourceStore.isEmail(context)) return
             val intent = Intent(context, SmsMonitorService::class.java)
             context.startForegroundService(intent)
         }
@@ -71,7 +73,9 @@ class SmsMonitorService : Service() {
         Log.d(TAG, "Service created")
         createNotificationChannel()
         startForegroundWithType()
-        registerSmsObserver()
+        // The system can restart a sticky service without going through start().
+        // It still has to enter the foreground first, or Android kills the app.
+        if (TransactionSourceStore.isEmail(this)) stopSelf() else registerSmsObserver()
     }
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
@@ -88,7 +92,7 @@ class SmsMonitorService : Service() {
         scope.cancel()
 
         // Auto-restart if still enabled (handles edge case where system kills us)
-        if (isEnabled(this)) {
+        if (isEnabled(this) && !TransactionSourceStore.isEmail(this)) {
             val restartIntent = Intent(this, SmsMonitorService::class.java)
             startForegroundService(restartIntent)
         }
@@ -201,6 +205,7 @@ class SmsMonitorService : Service() {
 
     @SuppressLint("MissingPermission")
     private suspend fun processNewMessages() = processLock.withLock {
+        if (TransactionSourceStore.isEmail(this)) return@withLock
         // Mutex ensures only one processNewMessages() runs at a time,
         // preventing race conditions when onChange fires rapidly.
         var lastId = 0L

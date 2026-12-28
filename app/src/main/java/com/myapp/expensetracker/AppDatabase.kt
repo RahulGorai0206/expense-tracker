@@ -28,9 +28,10 @@ import java.util.Locale
         Loan::class,
         LoanRepayment::class,
         SavingsPot::class,
-        PotContribution::class
+        PotContribution::class,
+        ProcessedEmail::class
     ],
-    version = 13,
+    version = 14,
     exportSchema = true
 )
 abstract class AppDatabase : RoomDatabase() {
@@ -39,6 +40,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun splitDao(): SplitDao
     abstract fun pendingTransactionDao(): PendingTransactionDao
     abstract fun ledgerDao(): LedgerDao
+    abstract fun processedEmailDao(): ProcessedEmailDao
 
     companion object {
         @Volatile
@@ -276,6 +278,33 @@ abstract class AppDatabase : RoomDatabase() {
             }
         }
 
+        /**
+         * Migration 13 → 14: email as a transaction source. Adds the record of
+         * emails already handled, and where a pending transaction came from.
+         * Everything already pending came from SMS.
+         */
+        private val migration13to14 = object : Migration(13, 14) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS processed_emails (
+                        messageId TEXT NOT NULL PRIMARY KEY,
+                        outcome TEXT NOT NULL,
+                        receivedAt INTEGER NOT NULL,
+                        amount REAL,
+                        reference TEXT,
+                        sender TEXT,
+                        subject TEXT,
+                        reason TEXT
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    "ALTER TABLE pending_transactions ADD COLUMN source TEXT NOT NULL DEFAULT 'automated'"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): AppDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -289,7 +318,8 @@ abstract class AppDatabase : RoomDatabase() {
                         migration9to10,
                         migration10to11,
                         migration11to12,
-                        migration12to13
+                        migration12to13,
+                        migration13to14
                     )
                 .addCallback(object : RoomDatabase.Callback() {
                     override fun onOpen(db: SupportSQLiteDatabase) {

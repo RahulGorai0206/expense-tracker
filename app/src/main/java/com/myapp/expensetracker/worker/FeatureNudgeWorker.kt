@@ -26,6 +26,7 @@ import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.MainActivity
 import com.myapp.expensetracker.R
 import com.myapp.expensetracker.SmsMonitorService
+import com.myapp.expensetracker.TransactionSourceStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -78,15 +79,17 @@ class FeatureNudgeWorker(
         val transactionCount = db.transactionDao().getActiveTransactionCount()
         val scriptUrl = prefs.getString("script_url", "").orEmpty()
         val apiKey = prefs.getString("api_key", "").orEmpty()
+        // Suggestions about SMS features are pointless while SMS is off.
+        val usesEmail = TransactionSourceStore.isEmail(applicationContext)
 
         return FeatureNudgePlanner.FeatureUsageState(
             setupComplete = prefs.getBoolean("is_setup_complete", false),
             notificationsAllowed = areNotificationsAllowed(applicationContext),
             hasBudget = budget > 0.0,
             cloudSyncConfigured = scriptUrl.isNotBlank() && apiKey.isNotBlank(),
-            backgroundSmsMonitoringEnabled = SmsMonitorService.isEnabled(applicationContext),
-            notificationListenerEnabled = isNotificationListenerEnabled(applicationContext),
-            aiModelDownloaded = LazySyncManager(applicationContext).isModelDownloaded(),
+            backgroundSmsMonitoringEnabled = usesEmail || SmsMonitorService.isEnabled(applicationContext),
+            notificationListenerEnabled = usesEmail || isNotificationListenerEnabled(applicationContext),
+            aiModelDownloaded = usesEmail || LazySyncManager(applicationContext).isModelDownloaded(),
             homeWidgetPinned = hasHomeWidget(applicationContext),
             transactionCount = transactionCount
         )

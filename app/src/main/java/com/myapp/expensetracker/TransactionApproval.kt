@@ -7,10 +7,12 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.util.Log
+import androidx.room.withTransaction
 
 /**
  * The single approval pipeline shared by every detection layer (SmsReceiver,
- * SmsMonitorService's ContentObserver and TransactionNotificationListener).
+ * SmsMonitorService's ContentObserver, TransactionNotificationListener and
+ * EmailSync).
  *
  * A detected transaction is written to [PendingTransaction] *before* the
  * notification is posted, so the pending state is durable. Accept, Deny and the
@@ -28,6 +30,11 @@ object TransactionApproval {
     const val ACTION_ACCEPT = "ACCEPT_TRANSACTION"
     const val ACTION_DENY = "DENY_TRANSACTION"
     const val ACTION_TIMEOUT = "TIMEOUT_TRANSACTION"
+
+    private const val EMAIL_GROUP = "email_transactions"
+
+    /** Not a multiple of [REQUEST_CODE_STRIDE], so no transaction can share it. */
+    private const val EMAIL_SUMMARY_ID = 4403
 
     const val EXTRA_PENDING_ID = "pendingId"
     const val EXTRA_NOTIFICATION_ID = "notificationId"
@@ -54,6 +61,47 @@ object TransactionApproval {
             return
         }
 
+        val pendingId = insertPending(dao, transaction)
+        showNotification(appContext, transaction, notificationIdFor(pendingId), pendingId)
+    }
+
+    /**
+     * [requestApproval] for a transaction read from an email. The email is
+     * marked as handled in the same database transaction that queues it, so a
+     * crash can neither lose it nor queue it twice. Returns false when the
+     * transaction is already recorded or awaiting approval.
+     */
+    suspend fun requestEmailApproval(
+        context: Context,
+        transaction: Transaction,
+        email: ProcessedEmail
+    ): Boolean {
+        val appContext = context.applicationContext
+        val db = AppDatabase.getDatabase(appContext)
+
+        val pendingId = db.withTransaction {
+            db.processedEmailDao().upsert(email)
+            val known = db.transactionDao().checkDuplicate(
+                transaction.date,
+                transaction.amount,
+                transaction.bodyHash,
+                QUEUE_DEDUP_WINDOW_MS
+            ) + db.pendingTransactionDao().countMatching(
+                transaction.date,
+                transaction.bodyHash,
+                QUEUE_DEDUP_WINDOW_MS
+            )
+            if (known > 0) null else insertPending(db.pendingTransactionDao(), transaction)
+        } ?: return false
+
+        showNotification(appContext, transaction, notificationIdFor(pendingId), pendingId)
+        return true
+    }
+
+    private suspend fun insertPending(
+        dao: PendingTransactionDao,
+        transaction: Transaction
+    ): Long {
         val pendingId = dao.insert(
             PendingTransaction(
                 notificationId = 0, // replaced below, once the row id is known
@@ -64,14 +112,12 @@ object TransactionApproval {
                 bodyHash = transaction.bodyHash,
                 category = transaction.category,
                 latitude = transaction.latitude,
-                longitude = transaction.longitude
+                longitude = transaction.longitude,
+                source = transaction.type
             )
         )
-
-        val notificationId = notificationIdFor(pendingId)
-        dao.setNotificationId(pendingId, notificationId)
-
-        showNotification(appContext, transaction, notificationId, pendingId)
+        dao.setNotificationId(pendingId, notificationIdFor(pendingId))
+        return pendingId
     }
 
     /**
@@ -232,9 +278,11 @@ object TransactionApproval {
             .setWhen(triggerAt)
             .addAction(android.R.drawable.ic_input_add, "Accept", acceptIntent)
             .addAction(android.R.drawable.ic_delete, "Deny", denyIntent)
+            .apply { if (transaction.type == "email") setGroup(EMAIL_GROUP) }
             .build()
 
         notificationManager.notify(notificationId, notification)
+        if (transaction.type == "email") showEmailSummary(context, notificationManager)
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (alarmManager.canScheduleExactAlarms()) {
@@ -242,6 +290,24 @@ object TransactionApproval {
         } else {
             alarmManager.setAndAllowWhileIdle(AlarmManager.RTC_WAKEUP, triggerAt, timeoutIntent)
         }
+    }
+
+    /** One check can find several emails; the summary keeps them together. */
+    private fun showEmailSummary(context: Context, notificationManager: NotificationManager) {
+        notificationManager.notify(
+            EMAIL_SUMMARY_ID,
+            androidx.core.app.NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notification)
+                .setContentTitle("New transactions from email")
+                .setGroup(EMAIL_GROUP)
+                .setGroupSummary(true)
+                // The transactions make the sound, not this.
+                .setGroupAlertBehavior(
+                    androidx.core.app.NotificationCompat.GROUP_ALERT_CHILDREN
+                )
+                .setAutoCancel(true)
+                .build()
+        )
     }
 
     private fun cancelTimeout(context: Context, notificationId: Int) {
@@ -259,5 +325,12 @@ object TransactionApproval {
         val notificationManager =
             context.getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         notificationManager.cancel(notificationId)
+
+        // The system leaves a group's summary behind when its last child goes.
+        val emailsLeft = notificationManager.activeNotifications.any {
+            it.notification.group == EMAIL_GROUP &&
+                    it.id != EMAIL_SUMMARY_ID && it.id != notificationId
+        }
+        if (!emailsLeft) notificationManager.cancel(EMAIL_SUMMARY_ID)
     }
 }

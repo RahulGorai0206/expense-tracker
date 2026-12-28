@@ -28,7 +28,9 @@ data class PendingTransaction(
     val category: String,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    /** Becomes the transaction's type: "automated" for SMS, "email" for Gmail. */
+    val source: String = "automated"
 ) {
     fun toTransaction(status: String): Transaction = Transaction(
         sender = sender,
@@ -38,7 +40,7 @@ data class PendingTransaction(
         bodyHash = bodyHash,
         category = category,
         status = status,
-        type = "automated",
+        type = source,
         latitude = latitude,
         longitude = longitude,
         syncStatus = "pending"

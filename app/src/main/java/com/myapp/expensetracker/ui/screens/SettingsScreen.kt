@@ -60,6 +60,8 @@ import com.myapp.expensetracker.SmsMonitorService
 import androidx.core.app.NotificationManagerCompat
 import android.content.ComponentName
 import com.myapp.expensetracker.TransactionNotificationListener
+import com.myapp.expensetracker.TransactionSource
+import com.myapp.expensetracker.TransactionSourceStore
 import com.myapp.expensetracker.ExpenseWidgetReceiver
 import com.myapp.expensetracker.PinnedWidgetReceiver
 import com.myapp.expensetracker.worker.LazySyncWorker
@@ -83,6 +85,7 @@ import com.myapp.expensetracker.ui.components.isAppLockEnabled
 import com.myapp.expensetracker.ui.components.setAppLockEnabled
 import com.myapp.expensetracker.ui.components.BudgetEditSheet
 import com.myapp.expensetracker.ui.components.PrivacyPolicyDialog
+import com.myapp.expensetracker.ui.components.TransactionSourceSettings
 import com.myapp.expensetracker.ui.components.rememberBackupController
 import com.myapp.expensetracker.viewmodel.HomeViewModel
 import org.koin.androidx.compose.koinViewModel
@@ -616,6 +619,9 @@ fun SettingsScreen(
         )
     }
     var backgroundMonitoring by remember { mutableStateOf(SmsMonitorService.isEnabled(context)) }
+    val sourceState by remember { TransactionSourceStore.observe(context) }
+        .collectAsState(initial = remember { TransactionSourceStore.current(context) })
+    val usesEmail = sourceState.source == TransactionSource.EMAIL
     var savedTags by remember { mutableStateOf(CloudSettingsBackupManager.getSavedTags(context)) }
 
     var updateAvailable by remember {
@@ -1196,6 +1202,16 @@ fun SettingsScreen(
                                     sharedPrefs.edit().remove("sheet_url").remove("script_url")
                                         .remove("api_key").apply()
                                     GoogleSheetsLogger.updateUrl(""); GoogleSheetsLogger.updateApiKey("")
+                                    // Emails are read through the script, so
+                                    // without it nothing would be tracked.
+                                    if (usesEmail) {
+                                        TransactionSourceStore.useSms(context)
+                                        Toast.makeText(
+                                            context,
+                                            "Switched back to SMS",
+                                            Toast.LENGTH_SHORT
+                                        ).show()
+                                    }
                                 }) { Text("Reset", color = MaterialTheme.colorScheme.error) }
                             } else {
                                 if (isCloudEditing) {
@@ -1253,6 +1269,12 @@ fun SettingsScreen(
             }
         }
 
+        item {
+            SettingsCategory("TRANSACTION SOURCE") {
+                TransactionSourceSettings(state = sourceState, isCloudConnected = isCloudSaved)
+            }
+        }
+
         // --- AI & INTELLIGENCE ---
         item {
             SettingsCategory("BACKUP & RESTORE") {
@@ -1280,13 +1302,19 @@ fun SettingsScreen(
             SettingsCategory("AI & INTELLIGENCE") {
                 SettingsItem(
                     title = "Lazy Sync (Historical)",
-                    subtitle = "Scan SMS history using AI",
+                    subtitle = if (usesEmail) "Not available while using email" else "Scan SMS history using AI",
                     icon = Icons.Default.AutoFixHigh,
-                    iconColor = if (isModelDownloaded) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    iconColor = if (isModelDownloaded && !usesEmail) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                         alpha = 0.5f
                     ),
                     onClick = {
-                        if (isModelDownloaded) {
+                        if (usesEmail) {
+                            Toast.makeText(
+                                context,
+                                "Lazy Sync reads SMS. Switch to SMS to use it.",
+                                Toast.LENGTH_SHORT
+                            ).show()
+                        } else if (isModelDownloaded) {
                             showLazySyncDialog = true
                         } else {
                             Toast.makeText(context, "Download AI model first", Toast.LENGTH_SHORT)
@@ -1370,86 +1398,89 @@ fun SettingsScreen(
         // --- HOME SCREEN WIDGET ---
         item {
             SettingsCategory("AUTOMATED TRACKING") {
-                SettingsItem(
-                    title = "Background Monitoring",
-                    subtitle = if (backgroundMonitoring) "Active & Listening" else "Disabled",
-                    icon = Icons.Default.RadioButtonChecked,
-                    iconColor = if (backgroundMonitoring) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
-                    trailing = {
-                        Switch(checked = backgroundMonitoring, onCheckedChange = {
-                            haptics.toggle(it)
-                            backgroundMonitoring = it
-                            SmsMonitorService.setEnabled(context, it)
-                        })
-                    }
-                )
+                // SMS only: email has its own schedule.
+                if (!usesEmail) {
+                    SettingsItem(
+                        title = "Background Monitoring",
+                        subtitle = if (backgroundMonitoring) "Active & Listening" else "Disabled",
+                        icon = Icons.Default.RadioButtonChecked,
+                        iconColor = if (backgroundMonitoring) Color(0xFF4CAF50) else MaterialTheme.colorScheme.onSurfaceVariant,
+                        trailing = {
+                            Switch(checked = backgroundMonitoring, onCheckedChange = {
+                                haptics.toggle(it)
+                                backgroundMonitoring = it
+                                SmsMonitorService.setEnabled(context, it)
+                            })
+                        }
+                    )
 
-                if (backgroundMonitoring && !isIgnoringBatteryOptimizations) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                            .clickable {
-                                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                                    context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
-                                        data = Uri.parse("package:${context.packageName}")
-                                    })
-                                }
-                            },
-                        colors = CardDefaults.cardColors(
-                            containerColor = MaterialTheme.colorScheme.errorContainer.copy(
-                                alpha = 0.4f
+                    if (backgroundMonitoring && !isIgnoringBatteryOptimizations) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .clickable {
+                                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
+                                        context.startActivity(Intent(Settings.ACTION_REQUEST_IGNORE_BATTERY_OPTIMIZATIONS).apply {
+                                            data = Uri.parse("package:${context.packageName}")
+                                        })
+                                    }
+                                },
+                            colors = CardDefaults.cardColors(
+                                containerColor = MaterialTheme.colorScheme.errorContainer.copy(
+                                    alpha = 0.4f
+                                )
                             )
-                        )
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
                         ) {
-                            Icon(
-                                Icons.Default.WarningAmber,
-                                null,
-                                tint = MaterialTheme.colorScheme.error
-                            )
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                "Disable Battery Optimization for reliable tracking.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = MaterialTheme.colorScheme.onErrorContainer
-                            )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(
+                                    Icons.Default.WarningAmber,
+                                    null,
+                                    tint = MaterialTheme.colorScheme.error
+                                )
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    "Disable Battery Optimization for reliable tracking.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = MaterialTheme.colorScheme.onErrorContainer
+                                )
+                            }
                         }
                     }
-                }
 
-                if (!isNotificationListenerEnabled) {
-                    Card(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 8.dp)
-                            .clickable {
-                                context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
-                            },
-                        colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))
-                    ) {
-                        Row(
-                            modifier = Modifier.padding(12.dp),
-                            verticalAlignment = Alignment.CenterVertically
+                    if (!isNotificationListenerEnabled) {
+                        Card(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .padding(vertical = 8.dp)
+                                .clickable {
+                                    context.startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS))
+                                },
+                            colors = CardDefaults.cardColors(containerColor = Color(0xFFFFF3E0))
                         ) {
-                            Icon(Icons.Default.Notifications, null, tint = Color(0xFFE65100))
-                            Spacer(modifier = Modifier.width(12.dp))
-                            Text(
-                                "Enable Notification Access for RCS/WhatsApp tracking.",
-                                style = MaterialTheme.typography.bodySmall,
-                                color = Color(0xFFE65100)
-                            )
+                            Row(
+                                modifier = Modifier.padding(12.dp),
+                                verticalAlignment = Alignment.CenterVertically
+                            ) {
+                                Icon(Icons.Default.Notifications, null, tint = Color(0xFFE65100))
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Text(
+                                    "Enable Notification Access for RCS/WhatsApp tracking.",
+                                    style = MaterialTheme.typography.bodySmall,
+                                    color = Color(0xFFE65100)
+                                )
+                            }
                         }
                     }
-                }
 
-                HorizontalDivider(
-                    modifier = Modifier.padding(vertical = 8.dp),
-                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
-                )
+                    HorizontalDivider(
+                        modifier = Modifier.padding(vertical = 8.dp),
+                        color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                    )
+                }
                 SettingsItem(
                     title = "Track Only Debits",
                     subtitle = "Skip income/refund alerts",

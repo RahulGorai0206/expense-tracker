@@ -21,6 +21,7 @@ import androidx.work.workDataOf
 import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.MainActivity
 import com.myapp.expensetracker.R
+import com.myapp.expensetracker.TransactionSourceStore
 
 class LazySyncWorker(
     context: Context,
@@ -31,6 +32,8 @@ class LazySyncWorker(
         val startDate = inputData.getLong(KEY_START_DATE, -1L)
         val endDate = inputData.getLong(KEY_END_DATE, -1L)
         if (startDate <= 0L || endDate <= 0L) return Result.failure()
+        // It reads SMS, which is off while transactions come from email.
+        if (TransactionSourceStore.isEmail(applicationContext)) return Result.failure()
 
         createNotificationChannel()
         if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.READ_SMS)

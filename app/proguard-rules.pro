@@ -39,6 +39,8 @@
 # Every model this app serialises or deserialises, fields intact.
 -keep class com.myapp.expensetracker.CloudSettingsBackup { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.GoogleSheetResponse { <fields>; <init>(...); }
+-keep class com.myapp.expensetracker.GmailResponse { <fields>; <init>(...); }
+-keep class com.myapp.expensetracker.GmailMessage { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.RemoteTransaction { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.ExpenseBackupFile { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.TransactionBackup { <fields>; <init>(...); }
@@ -54,6 +56,7 @@
 -keep class com.myapp.expensetracker.LoanBackup { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.LoanRepaymentBackup { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.ExtractionRulesFile { <fields>; <init>(...); }
+-keep class com.myapp.expensetracker.EmailRulesFile { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.GitHubRelease { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.GitHubTagRef { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.GitHubObject { <fields>; <init>(...); }
@@ -65,6 +68,7 @@
 -keep class com.myapp.expensetracker.Transaction { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.MonthlyBudget { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.PendingTransaction { <fields>; <init>(...); }
+-keep class com.myapp.expensetracker.ProcessedEmail { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.SplitEvent { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.SplitMember { <fields>; <init>(...); }
 -keep class com.myapp.expensetracker.SplitExpense { <fields>; <init>(...); }

@@ -155,4 +155,35 @@ class ExtractionRulesParserTest {
         assertFalse(rules.categories.containsKey("Dining"))
         assertEquals(listOf("Uber"), rules.categories["Transport"])
     }
+
+    // ── Email section ────────────────────────────────────────────────────────
+
+    @Test
+    fun `files without an email section still parse`() {
+        val rules = (parse(minimalValid) as ExtractionRulesParser.Result.Success).rules
+        assertEquals(null, rules.email)
+    }
+
+    @Test
+    fun `a broken email section is rejected`() {
+        val json = minimalValid.replace(
+            "\"version\": 3,",
+            "\"version\": 3, \"email\": {\"debitPhrases\": [\"debited\"], \"creditPhrases\": [\"credited\"], \"amountPatterns\": [\"(\"]},"
+        )
+        assertTrue(failureReason(json).contains("email amount pattern"))
+    }
+
+    @Test
+    fun `rules shipped in an update outrank an older download`() {
+        val old = (parse(minimalValid) as ExtractionRulesParser.Result.Success).rules
+        val bundled = old.copy(version = 4)
+        assertEquals(4, ExtractionRulesRepository.newerOf(old, bundled).version)
+        assertEquals(5, ExtractionRulesRepository.newerOf(old.copy(version = 5), bundled).version)
+    }
+
+    @Test
+    fun `a script from before versioning loses to the bundled one`() {
+        assertEquals("// SCRIPT_VERSION: 2", AppsScriptProvider.newerOf("old", "// SCRIPT_VERSION: 2"))
+        assertEquals("// SCRIPT_VERSION: 3", AppsScriptProvider.newerOf("// SCRIPT_VERSION: 3", "// SCRIPT_VERSION: 2"))
+    }
 }

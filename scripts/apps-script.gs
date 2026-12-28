@@ -1,3 +1,6 @@
+// SCRIPT_VERSION: 2
+// (Read by the app to tell which copy is newer. Increase it on every change.)
+
 // ============================================================
 //  CONFIGURATION
 // ============================================================
@@ -80,6 +83,8 @@ function doPost(e) {
       case "update" : result = handleUpdate(e.parameter); break;
       case "delete" : result = handleDelete(e.parameter); break;
       case "settings": result = handleSettings(e.parameter); break;
+      case "gmail_labels": result = handleGmailLabels(); break;
+      case "gmail_fetch" : result = handleGmailFetch(e.parameter); break;
       case "legacy" : return handleLegacy(e.parameter); // legacy returns text
       default       : return respondError("Unknown action: " + action);
     }
@@ -220,6 +225,106 @@ function handleSettings(params) {
   }
 
   return { success: true, action: "settings", settings: getSettingsObject(sheet) };
+}
+
+// ============================================================
+//  GMAIL (read-only: nothing here sends, deletes, moves or marks mail)
+// ============================================================
+
+// Only labels starting with this are ever listed or read, so a leaked API key
+// can't be used to browse the rest of the mailbox.
+var GMAIL_LABEL_PREFIX = "expense";
+var GMAIL_THREAD_BATCH = 50;
+var GMAIL_MAX_THREADS = 1000;
+var GMAIL_MAX_BODY_CHARS = 8000;
+
+/**
+ * Run this once from the editor (choose it in the toolbar, then Run) to grant
+ * Gmail access before redeploying.
+ */
+function authorizeGmail() {
+  console.log("Gmail access granted. Expense labels: " + JSON.stringify(handleGmailLabels().labels));
+}
+
+function isExpenseLabel(name) {
+  return String(name || "").toLowerCase().indexOf(GMAIL_LABEL_PREFIX) === 0;
+}
+
+function handleGmailLabels() {
+  var labels = GmailApp.getUserLabels()
+    .map(function(label) { return label.getName(); })
+    .filter(isExpenseLabel)
+    .sort();
+  return { success: true, action: "gmail_labels", labels: labels };
+}
+
+/**
+ * Messages under params.label received at or after params.since (epoch ms),
+ * oldest first, one page at a time. Oldest-first keeps page offsets stable when
+ * new mail arrives while the app is still paging.
+ */
+function handleGmailFetch(params) {
+  requireParams(params, ["label", "since"]);
+  if (!isExpenseLabel(params.label)) throw new Error("Label not allowed: it must start with Expense");
+
+  var label = GmailApp.getUserLabelByName(params.label);
+  if (!label) throw new Error("Gmail label not found: " + params.label);
+
+  var since = Number(params.since);
+  if (!isFinite(since)) throw new Error("Invalid since");
+  var offset = Math.max(0, parseInt(params.offset || "0", 10) || 0);
+  var limit = Math.min(50, Math.max(1, parseInt(params.limit || "25", 10) || 25));
+
+  // Threads come back most recently active first, so the first thread whose
+  // last message is too old ends the search.
+  var threads = [];
+  var reachedOld = false;
+  while (!reachedOld) {
+    if (threads.length >= GMAIL_MAX_THREADS) {
+      // Refuse rather than return a partial list the app would treat as complete.
+      throw new Error("Too many emails under this label since the last check");
+    }
+    var batch = label.getThreads(threads.length, GMAIL_THREAD_BATCH);
+    for (var i = 0; i < batch.length; i++) {
+      if (batch[i].getLastMessageDate().getTime() < since) { reachedOld = true; break; }
+      threads.push(batch[i]);
+    }
+    if (batch.length < GMAIL_THREAD_BATCH) break;
+  }
+
+  // Every message, not just the newest: Gmail groups alerts that share a subject.
+  var messages = [];
+  if (threads.length > 0) {
+    GmailApp.getMessagesForThreads(threads).forEach(function(thread) {
+      thread.forEach(function(message) {
+        if (message.getDate().getTime() < since) return;
+        if (message.isDraft() || message.isInTrash()) return;
+        messages.push(message);
+      });
+    });
+  }
+
+  messages.sort(function(a, b) {
+    return (a.getDate().getTime() - b.getDate().getTime()) ||
+           (a.getId() < b.getId() ? -1 : a.getId() > b.getId() ? 1 : 0);
+  });
+
+  var page = messages.slice(offset, offset + limit).map(function(message) {
+    return {
+      id: message.getId(),
+      sender: message.getFrom(),
+      subject: message.getSubject(),
+      date: message.getDate().getTime(),
+      body: String(message.getPlainBody() || "").slice(0, GMAIL_MAX_BODY_CHARS)
+    };
+  });
+
+  return {
+    success: true,
+    action: "gmail_fetch",
+    messages: page,
+    has_more: offset + page.length < messages.length
+  };
 }
 
 function handleLegacy(params) {

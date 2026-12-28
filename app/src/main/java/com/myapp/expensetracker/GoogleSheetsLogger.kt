@@ -308,7 +308,9 @@ object GoogleSheetsLogger {
     private fun RemoteTransaction.toTransaction(): Transaction {
         val remoteAmount = amount ?: 0.0
         val remoteType = type ?: "automated"
-        val isDebit = remoteType.lowercase() != "credit" &&
+        // Email rows always carry a sign, and a credit's text may not say
+        // "credited" ("You have received Rs 120").
+        val isDebit = remoteType.lowercase() !in setOf("credit", "email") &&
                 !(body?.lowercase()?.contains("credited") ?: false)
         val normalizedAmount = if (isDebit && remoteAmount > 0) -remoteAmount else remoteAmount
         val safeBody = body.orEmpty()

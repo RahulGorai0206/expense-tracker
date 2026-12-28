@@ -16,8 +16,20 @@ object AppsScriptProvider {
 
     /** The script currently in force, with the user's sheet id substituted in. */
     fun build(context: Context, sheetId: String): String =
-        RemoteResourceLoader.readActive(context, RemoteResource.APPS_SCRIPT)
-            .replace(SHEET_ID_PLACEHOLDER, sheetId)
+        newerOf(
+            active = RemoteResourceLoader.readActive(context, RemoteResource.APPS_SCRIPT),
+            bundled = RemoteResourceLoader.readBundled(context, RemoteResource.APPS_SCRIPT)
+        ).replace(SHEET_ID_PLACEHOLDER, sheetId)
+
+    private val versionLine = Regex("""SCRIPT_VERSION:\s*(\d+)""")
+
+    /** 1 for scripts from before versions were written into the file. */
+    internal fun versionOf(script: String): Int =
+        versionLine.find(script)?.groupValues?.get(1)?.toIntOrNull() ?: 1
+
+    /** A script downloaded before an app update must not hide the newer bundled one. */
+    internal fun newerOf(active: String, bundled: String): String =
+        if (versionOf(bundled) > versionOf(active)) bundled else active
 
     fun sourceUrl(): String = RemoteResourceLoader.rawUrl(RemoteResource.APPS_SCRIPT)
 
@@ -33,7 +45,10 @@ object AppsScriptProvider {
     /** Refreshes the script from the repo, rejecting anything that isn't it. */
     suspend fun update(context: Context): UpdateOutcome {
         val appContext = context.applicationContext
-        val active = RemoteResourceLoader.readActive(appContext, RemoteResource.APPS_SCRIPT)
+        val active = newerOf(
+            active = RemoteResourceLoader.readActive(appContext, RemoteResource.APPS_SCRIPT),
+            bundled = RemoteResourceLoader.readBundled(appContext, RemoteResource.APPS_SCRIPT)
+        )
 
         val fetched = RemoteResourceLoader.fetch(RemoteResource.APPS_SCRIPT) { text ->
             // Cheap sanity check: it must still be the sync script, with the
@@ -45,7 +60,7 @@ object AppsScriptProvider {
             return UpdateOutcome.Failed(error.message ?: "Could not download the script.")
         }
 
-        if (text == active) return UpdateOutcome.AlreadyCurrent
+        if (text == active || versionOf(text) < versionOf(active)) return UpdateOutcome.AlreadyCurrent
 
         RemoteResourceLoader.persist(appContext, RemoteResource.APPS_SCRIPT, text)
         return UpdateOutcome.Updated

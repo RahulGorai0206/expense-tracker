@@ -50,6 +50,7 @@ class TransactionNotificationListener : NotificationListenerService() {
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
         if (sbn == null) return
+        if (TransactionSourceStore.isEmail(this)) return
 
         // Skip group summary notifications to avoid processing concatenated history/summaries
         if (sbn.notification.flags and android.app.Notification.FLAG_GROUP_SUMMARY != 0) {

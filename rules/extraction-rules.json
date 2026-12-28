@@ -1,8 +1,8 @@
 {
   "schemaVersion": 1,
-  "version": 3,
-  "releasedAt": "2026-09-16",
-  "notes": "v3: added weakDirectionKeywords, the markers that prove a transaction without saying which way money moved. They stay listed under spend/receive so this file keeps working unchanged on older apps; apps that understand the field let 'credited' outrank a bare 'Txn ID', which was booking Airtel Payments Bank style credit alerts as debits. v2: added Dr./Cr. debit-credit markers used by Canara Bank style alerts; excluded YES Bank 'require consent' disbursement promos. Keyword matching is whole-word from app 2.2.1 onward.",
+  "version": 4,
+  "releasedAt": "2026-12-28",
+  "notes": "v4: added the separate 'email' section used when transactions come from Gmail instead of SMS; nothing about SMS detection changed. v3: added weakDirectionKeywords, the markers that prove a transaction without saying which way money moved. They stay listed under spend/receive so this file keeps working unchanged on older apps; apps that understand the field let 'credited' outrank a bare 'Txn ID', which was booking Airtel Payments Bank style credit alerts as debits. v2: added Dr./Cr. debit-credit markers used by Canara Bank style alerts; excluded YES Bank 'require consent' disbursement promos. Keyword matching is whole-word from app 2.2.1 onward.",
   "spendKeywords": [
     "debited",
     "spent",
@@ -173,6 +173,149 @@
       "Doctor",
       "Gym",
       "Fitness"
+    ]
+  },
+  "email": {
+    "footerMarkers": [
+      "disclaimer",
+      "this is an auto-generated",
+      "this is an auto generated",
+      "this is a system generated",
+      "this is a system-generated",
+      "please do not reply",
+      "do not reply to this",
+      "warm regards",
+      "sincerely,",
+      "if you did not authorize",
+      "if you did not authorise",
+      "if you have not done this",
+      "if this transaction was not",
+      "if not done by you",
+      "not you?",
+      "never share your",
+      "for any queries",
+      "for more details on"
+    ],
+    "ignoredSubjectPhrases": [
+      "otp",
+      "one time password",
+      "one-time password",
+      "statement",
+      "e-statement",
+      "offer",
+      "offers",
+      "pre-approved",
+      "kyc",
+      "login",
+      "logged in",
+      "payment due",
+      "due date",
+      "bill is due",
+      "reminder",
+      "newsletter"
+    ],
+    "ignoredPhrases": [
+      "is your otp",
+      "otp is",
+      "otp for",
+      "one time password",
+      "one-time password",
+      "will be debited",
+      "will be credited",
+      "will be deducted",
+      "is due for debit",
+      "scheduled to be debited",
+      "has been declined",
+      "was declined",
+      "is declined",
+      "transaction declined",
+      "transaction failed",
+      "has failed",
+      "was unsuccessful",
+      "could not be processed",
+      "has requested money",
+      "has requested rs",
+      "total amount due",
+      "minimum amount due",
+      "received towards your credit card"
+    ],
+    "debitPhrases": [
+      "debited",
+      "deducted",
+      "spent",
+      "withdrawn",
+      "withdrawal of",
+      "has been used",
+      "was used",
+      "for using your",
+      "is sent from",
+      "was sent from",
+      "sent from your",
+      "you have sent",
+      "you've sent",
+      "credited to beneficiary",
+      "credited to the beneficiary",
+      "credited to the account of"
+    ],
+    "creditPhrases": [
+      "credited",
+      "received",
+      "refunded",
+      "refund of",
+      "deposited",
+      "reversed",
+      "paid you"
+    ],
+    "weakDebitPhrases": [
+      "paid",
+      "payment of",
+      "purchase of",
+      "transaction of",
+      "transferred",
+      "sent"
+    ],
+    "amountPatterns": [
+      "(?:Rs\\.?|INR|₹)\\s*:?\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)"
+    ],
+    "nonAmountWords": [
+      "bal",
+      "balance",
+      "limit",
+      "available",
+      "outstanding",
+      "minimum"
+    ],
+    "nonAmountLookback": 30,
+    "merchantLabels": [
+      "merchant name",
+      "merchant",
+      "transaction info",
+      "paid to",
+      "payee name",
+      "payee",
+      "beneficiary name",
+      "received from",
+      "payer name"
+    ],
+    "merchantPatterns": [
+      "\\bVPA\\s+[\\w.\\-]+@[A-Za-z0-9]+\\s*\\(?([A-Za-z][^.()]{1,60}?)\\)?\\s+on\\s+\\d",
+      "\\bInfo\\s*:\\s*([^.\\n]{2,60})",
+      "\\bat\\s+(?!\\d{1,2}:\\d)([A-Za-z0-9][^,\\n]{1,60}?)\\s+(?:on|dated)\\s+\\d",
+      "\\bto\\s+(?!VPA\\b|your\\b|a/c\\b|account\\b)([A-Za-z][^@.,\\n]{1,60}?)\\s+on\\s+\\d",
+      "\\b(?:to|by|from)\\s+(?:VPA\\s+)?([\\w.\\-]+@[A-Za-z0-9]+)(?![A-Za-z0-9]|\\.[A-Za-z])",
+      "\\b(?:from|by)\\s+(?!VPA\\b|your\\b|a/c\\b|account\\b)([A-Za-z][^@.,\\n]{1,60}?)\\s+on\\s+\\d"
+    ],
+    "rejectedMerchantWords": [
+      "a/c",
+      "ac",
+      "acct",
+      "account",
+      "card",
+      "your",
+      "bank a/c"
+    ],
+    "referencePatterns": [
+      "\\b(?:reference|ref|rrn|utr|transaction id|txn id)\\s*\\.?\\s*(?:number|no|id)?\\s*\\.?\\s*(?:is|:|-)?\\s*([A-Za-z]{0,6}\\d[A-Za-z0-9]{5,21})\\b"
     ]
   }
 }

@@ -27,7 +27,9 @@ data class CloudSettingsBackup(
     val script_url: String? = null,
     val api_key: String? = null,
     val saved_tags: List<String>? = null,
-    val app_user_name: String? = null
+    val app_user_name: String? = null,
+    val transaction_source: String? = null,
+    val email_label: String? = null
 )
 
 object CloudSettingsBackupManager {
@@ -42,7 +44,9 @@ object CloudSettingsBackupManager {
         "dark_theme",
         "cloud_sync",
         "saved_tags",
-        AppUserStore.PREF_KEY
+        AppUserStore.PREF_KEY,
+        TransactionSourceStore.KEY_SOURCE,
+        TransactionSourceStore.KEY_LABEL
     )
 
     fun backupAsync(context: Context) {
@@ -58,6 +62,7 @@ object CloudSettingsBackupManager {
         val db = AppDatabase.getDatabase(context)
         val monthKey = currentMonthKey()
         val budget = db.monthlyBudgetDao().getEffectiveBudget(monthKey)
+        val source = TransactionSourceStore.current(context)
 
         return CloudSettingsBackup(
             budget_month_key = budget?.monthKey,
@@ -75,7 +80,9 @@ object CloudSettingsBackupManager {
             api_key = prefs.getString("api_key", ""),
             saved_tags = getSavedTags(context),
             app_user_name = prefs.getString(AppUserStore.PREF_KEY, "")
-                ?.takeIf { it.isNotBlank() }
+                ?.takeIf { it.isNotBlank() },
+            transaction_source = source.source.id,
+            email_label = source.label
         )
     }
 
@@ -134,6 +141,14 @@ object CloudSettingsBackupManager {
             backup.app_user_name?.takeIf { it.isNotBlank() }?.let {
                 putString(AppUserStore.PREF_KEY, it.trim())
             }
+        }
+
+        // Before monitoring below, which must stay off if this selects email.
+        when (backup.transaction_source) {
+            TransactionSource.EMAIL.id -> backup.email_label?.takeIf { it.isNotBlank() }
+                ?.let { TransactionSourceStore.useEmail(context, it) }
+
+            TransactionSource.SMS.id -> TransactionSourceStore.useSms(context)
         }
 
         backup.background_monitoring?.let { enabled ->

@@ -13,7 +13,7 @@
   <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Compose"/>
   <img src="https://img.shields.io/badge/ML%20Kit-Entity%20Extraction-34A853?logo=google&logoColor=white" alt="ML Kit"/>
-  <img src="https://img.shields.io/badge/Room-2.8.4%20(schema%20v12)-orange?logo=android" alt="Room"/>
+  <img src="https://img.shields.io/badge/Room-2.8.4%20(schema%20v14)-orange?logo=android" alt="Room"/>
   <img src="https://img.shields.io/badge/Min%20SDK-31-green?logo=android" alt="Min SDK"/>
   <img src="https://img.shields.io/badge/Target%20SDK-36-blue?logo=android" alt="Target SDK"/>
 </p>
@@ -80,6 +80,7 @@ dark/light theme system.
 | 🧠 **AI Smart Sync (Lazy Sync)**  | On-device AI (Gemma 2B) scans historical SMS for missed transactions. Features advanced hallucination safeguards, OTP filtering, and expedited WorkManager execution for instant startup          |
 | 🧩 **Glance App Widget**          | Material 3 widget with real-time updates; auto-refreshes whenever app is backgrounded or minimized; supports monthly budget logic                                                                 |
 | 🛡️ **Robust Deduplication**      | Hash-based matching with 60s time-windows prevents duplicates across multiple detection layers (SMS, RCS, ContentObserver)                                                                        |
+| 📧 **Email Source**               | Read transactions from a Gmail label instead of SMS, for banks that no longer text small payments. Runs through your own Apps Script every ~30 minutes ([setup](docs/email-source.md)) |
 | 💳 **Ignore CC Bills**            | Smart filter and settings toggle to automatically skip credit card statement and due-date alerts                                                                                                  |
 | 🏷️ **AI Chip Tags**              | Clear visual labeling (MANUAL, AUTOMATED, or AI) to identify the source of each transaction                                                                                                       |
 | 📍 **Geo-Tagged Transactions**    | Captures precise GPS coordinates at time of transaction using Fused Location Provider                                                                                                             |
@@ -88,7 +89,7 @@ dark/light theme system.
 | 🛠️ **AI Model Management**       | Dedicated section to download, repair, or delete the 1.2GB Gemma model with real-time percentage-based progress tracking                                                                          |
 | 🌙 **Premium Theme System**       | Follow system theme or manually toggle Premium Dark Mode (deep blacks)                                                                                                                            |
 | 🔄 **Intelligent Navigation**     | Refined back-gesture logic: Detail → Previous Page, History/Settings → Home, Home → Exit                                                                                                          |
-| 🔄 **Offline-First Architecture** | Local Room DB as source of truth (schema v12); background cloud sync with retry for failed uploads                                                                                                        |
+| 🔄 **Offline-First Architecture** | Local Room DB as source of truth (schema v14); background cloud sync with retry for failed uploads                                                                                                        |
 | 📤 **Smart Transaction Sharing**  | Premium receipt format with customization options: Toggle Screenshot, Merchant, Date, Location, and Message                                                                                       |
 | 🔁 **Automatic Update Checker**   | Checks GitHub Releases daily at 6 PM IST; detects new tags *and* same-tag re-releases via commit-hash comparison; notifies user and surfaces a one-tap download link in Settings                  |
 | 👥 **Split Expenses**             | Shared events with members, even/amount/percentage splits, net balances, settlement suggestions and a shareable summary image                                                                        |
@@ -118,7 +119,7 @@ graph TB
     end
 
     subgraph Data Layer
-        DB["Room Database<br/>(SQLite v12)"]
+        DB["Room Database<br/>(SQLite v14)"]
         DAO["TransactionDao<br/>(Analytics & Sync)"]
         BUDGET_DAO["MonthlyBudgetDao<br/>(Historical Budgets)"]
         PREFS["SharedPreferences<br/>(Settings & Toggles)"]
@@ -250,7 +251,7 @@ stateDiagram-v2
     NotificationShown --> Denied: User taps "Deny"
     NotificationShown --> AutoAccepted: 30-second timeout
 
-    Accepted --> SavedLocally: Insert to Room DB (v12)
+    Accepted --> SavedLocally: Insert to Room DB (v14)
     AutoAccepted --> SavedLocally: Insert to Room DB (status=Auto-Cleared)
 
     SavedLocally --> CloudSync: Background sync to Sheets
@@ -544,6 +545,8 @@ the keyword lists or contains an uncompilable regex is rejected outright.
   enabled, and then only to *your* spreadsheet.
 - **Zero servers.** There is no backend. Crash reports are written to a local file and shown in
   Settings — they are never uploaded.
+- **Email is opt-in and narrow.** In Email mode your own Apps Script reads one Gmail label. It refuses
+  any label that doesn't start with `Expense`, and never changes or deletes mail.
 - **App lock.** Optional biometric or device-credential gate, re-armed whenever the app is
   backgrounded.
 - **No sensitive logging in release.** HTTP bodies, SMS text and credentials are logged only in

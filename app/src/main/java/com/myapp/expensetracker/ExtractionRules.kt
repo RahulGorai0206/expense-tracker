@@ -29,7 +29,43 @@ data class ExtractionRulesFile(
     val balanceLookback: Int? = null,
     // Element types are nullable throughout: Gson bypasses Kotlin's null checks,
     // so a hand-edited `[null]` in the published file would otherwise NPE here.
-    val categories: Map<String, List<String?>?>? = null
+    val categories: Map<String, List<String?>?>? = null,
+    val email: EmailRulesFile? = null
+)
+
+/** The "email" section: rules for bank emails, kept apart from the SMS ones. */
+data class EmailRulesFile(
+    val footerMarkers: List<String?>? = null,
+    val ignoredSubjectPhrases: List<String?>? = null,
+    val ignoredPhrases: List<String?>? = null,
+    val debitPhrases: List<String?>? = null,
+    val creditPhrases: List<String?>? = null,
+    val weakDebitPhrases: List<String?>? = null,
+    val amountPatterns: List<String?>? = null,
+    val nonAmountWords: List<String?>? = null,
+    val nonAmountLookback: Int? = null,
+    val merchantLabels: List<String?>? = null,
+    val merchantPatterns: List<String?>? = null,
+    val rejectedMerchantWords: List<String?>? = null,
+    val referencePatterns: List<String?>? = null
+)
+
+data class EmailRules(
+    val footerMarkers: List<String> = emptyList(),
+    val ignoredSubjectPhrases: List<String> = emptyList(),
+    val ignoredPhrases: List<String> = emptyList(),
+    val debitPhrases: List<String>,
+    val creditPhrases: List<String>,
+    /** Suggest a debit, but lose to any phrase from the two lists above. */
+    val weakDebitPhrases: List<String> = emptyList(),
+    val amountPatterns: List<Regex>,
+    /** Words just before an amount that mean it's a balance or limit. */
+    val nonAmountWords: List<String> = emptyList(),
+    val nonAmountLookback: Int = 30,
+    val merchantLabels: List<String> = emptyList(),
+    val merchantPatterns: List<Regex> = emptyList(),
+    val rejectedMerchantWords: List<String> = emptyList(),
+    val referencePatterns: List<Regex> = emptyList()
 )
 
 /** A validated, ready-to-use rule set. */
@@ -51,7 +87,9 @@ data class ExtractionRules(
     val creditCardBillPhrases: List<String>,
     val amountPatterns: List<Regex>,
     val balanceLookback: Int,
-    val categories: Map<String, List<String>>
+    val categories: Map<String, List<String>>,
+    /** Null when the file predates email support; email mode then can't parse. */
+    val email: EmailRules? = null
 )
 
 object ExtractionRulesParser {
@@ -92,23 +130,10 @@ object ExtractionRulesParser {
 
         val rawPatterns = file.amountPatterns.clean()
         if (rawPatterns.isEmpty()) return Result.Failure("No amount patterns defined.")
-        if (rawPatterns.size > MAX_PATTERNS) return Result.Failure("Too many amount patterns.")
-
-        val patterns = mutableListOf<Regex>()
-        for (pattern in rawPatterns) {
-            if (pattern.length > MAX_PATTERN_LENGTH) {
-                return Result.Failure("An amount pattern is unreasonably long.")
-            }
-            val compiled = try {
-                Regex(pattern, RegexOption.IGNORE_CASE)
-            } catch (e: Exception) {
-                return Result.Failure("An amount pattern isn't a valid regex.")
-            }
-            // Every pattern must expose the amount as group 1.
-            if (!pattern.contains("(")) {
-                return Result.Failure("An amount pattern has no capture group.")
-            }
-            patterns += compiled
+        val patterns = try {
+            compile(rawPatterns, "An amount pattern")
+        } catch (e: InvalidPattern) {
+            return Result.Failure(e.reason)
         }
 
         val lookback = file.balanceLookback ?: 15
@@ -117,6 +142,12 @@ object ExtractionRulesParser {
         val categories = file.categories.orEmpty()
             .mapValues { (_, keywords) -> keywords.clean() }
             .filterValues { it.isNotEmpty() }
+
+        val email = try {
+            file.email?.let(::parseEmail)
+        } catch (e: InvalidPattern) {
+            return Result.Failure(e.reason)
+        }
 
         return Result.Success(
             ExtractionRules(
@@ -133,9 +164,59 @@ object ExtractionRulesParser {
                 creditCardBillPhrases = file.creditCardBillPhrases.clean(),
                 amountPatterns = patterns,
                 balanceLookback = lookback,
-                categories = categories
+                categories = categories,
+                email = email
             )
         )
+    }
+
+    private class InvalidPattern(val reason: String) : Exception(reason)
+
+    private fun parseEmail(file: EmailRulesFile): EmailRules {
+        val debit = file.debitPhrases.clean()
+        val credit = file.creditPhrases.clean()
+        if (debit.isEmpty() || credit.isEmpty()) {
+            throw InvalidPattern("Email rules need debit and credit phrases.")
+        }
+        val amounts = compile(file.amountPatterns.clean(), "An email amount pattern")
+        if (amounts.isEmpty()) throw InvalidPattern("Email rules need an amount pattern.")
+        val lookback = file.nonAmountLookback ?: 30
+        if (lookback !in 0..200) throw InvalidPattern("nonAmountLookback is out of range.")
+
+        return EmailRules(
+            footerMarkers = file.footerMarkers.clean(),
+            ignoredSubjectPhrases = file.ignoredSubjectPhrases.clean(),
+            ignoredPhrases = file.ignoredPhrases.clean(),
+            debitPhrases = debit,
+            creditPhrases = credit,
+            weakDebitPhrases = file.weakDebitPhrases.clean(),
+            amountPatterns = amounts,
+            nonAmountWords = file.nonAmountWords.clean(),
+            nonAmountLookback = lookback,
+            merchantLabels = file.merchantLabels.clean(),
+            merchantPatterns = compile(file.merchantPatterns.clean(), "An email merchant pattern"),
+            rejectedMerchantWords = file.rejectedMerchantWords.clean(),
+            referencePatterns = compile(file.referencePatterns.clean(), "An email reference pattern")
+        )
+    }
+
+    /** Compiles [raw]; every pattern must expose its value as group 1. */
+    private fun compile(raw: List<String>, what: String): List<Regex> {
+        if (raw.size > MAX_PATTERNS) throw InvalidPattern("$what list is too long.")
+        return raw.map { pattern ->
+            if (pattern.length > MAX_PATTERN_LENGTH) {
+                throw InvalidPattern("$what is unreasonably long.")
+            }
+            val compiled = try {
+                Regex(pattern, RegexOption.IGNORE_CASE)
+            } catch (e: Exception) {
+                throw InvalidPattern("$what isn't a valid regex.")
+            }
+            if (compiled.toPattern().matcher("").groupCount() < 1) {
+                throw InvalidPattern("$what has no capture group.")
+            }
+            compiled
+        }
     }
 
     private fun List<String?>?.clean(): List<String> =
@@ -168,21 +249,31 @@ object ExtractionRulesRepository {
         }.getOrNull() ?: return
 
         when (val result = ExtractionRulesParser.parse(active)) {
-            is ExtractionRulesParser.Result.Success -> cached = result.rules
+            is ExtractionRulesParser.Result.Success ->
+                cached = newerOf(result.rules, bundledRules(appContext))
+
             is ExtractionRulesParser.Result.Failure -> {
                 AppLog.e("ExtractionRules", "Active rules rejected: ${result.reason}")
                 // A previously downloaded file has gone bad — drop back to the
                 // baseline that shipped with this build.
                 RemoteResourceLoader.revertToBundled(appContext, RemoteResource.EXTRACTION_RULES)
-                runCatching {
-                    RemoteResourceLoader.readBundled(appContext, RemoteResource.EXTRACTION_RULES)
-                }.getOrNull()?.let { bundled ->
-                    (ExtractionRulesParser.parse(bundled) as? ExtractionRulesParser.Result.Success)
-                        ?.let { cached = it.rules }
-                }
+                bundledRules(appContext)?.let { cached = it }
             }
         }
     }
+
+    private fun bundledRules(context: Context): ExtractionRules? = runCatching {
+        RemoteResourceLoader.readBundled(context, RemoteResource.EXTRACTION_RULES)
+    }.getOrNull()?.let {
+        (ExtractionRulesParser.parse(it) as? ExtractionRulesParser.Result.Success)?.rules
+    }
+
+    /**
+     * A download made before an app update must not outrank the newer rules the
+     * update shipped with; it would also hide sections it knows nothing about.
+     */
+    internal fun newerOf(active: ExtractionRules, bundled: ExtractionRules?): ExtractionRules =
+        if (bundled != null && bundled.version > active.version) bundled else active
 
     sealed interface UpdateOutcome {
         data class Updated(val from: Int, val to: Int, val releasedAt: String) : UpdateOutcome

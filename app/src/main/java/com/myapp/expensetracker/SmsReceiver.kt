@@ -23,6 +23,7 @@ class SmsReceiver : BroadcastReceiver() {
         if (intent.action == Telephony.Sms.Intents.SMS_RECEIVED_ACTION) {
             val messages = Telephony.Sms.Intents.getMessagesFromIntent(intent)
             if (messages.isNullOrEmpty()) return
+            if (TransactionSourceStore.isEmail(context)) return
             
             val pendingResult = goAsync()
             

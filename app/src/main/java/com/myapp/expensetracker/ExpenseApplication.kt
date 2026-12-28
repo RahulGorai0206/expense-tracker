@@ -2,6 +2,7 @@ package com.myapp.expensetracker
 
 import android.app.Application
 import com.myapp.expensetracker.di.appModule
+import com.myapp.expensetracker.worker.EmailSyncWorker
 import com.myapp.expensetracker.worker.FeatureNudgeWorker
 import com.myapp.expensetracker.worker.UpdateCheckWorker
 import kotlinx.coroutines.CoroutineScope
@@ -34,6 +35,7 @@ class ExpenseApplication : Application() {
         // Schedule daily update check at 6 PM IST
         UpdateCheckWorker.scheduleNextCheck(this)
         FeatureNudgeWorker.ensureScheduled(this)
+        EmailSyncWorker.ensureScheduled(this)
 
         // Recover transactions whose approval window was cut short by a reboot,
         // force-stop or a dropped alarm.

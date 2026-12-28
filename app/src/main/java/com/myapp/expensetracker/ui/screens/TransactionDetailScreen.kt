@@ -339,6 +339,7 @@ fun TransactionDetailScreen(initialTransaction: Transaction, onBack: () -> Unit)
             val sourceSub = when (currentTransaction.type) {
                 "manual" -> "Manual entry via Dashboard"
                 "AI" -> "Historical SMS analyzed by On-Device AI"
+                "email" -> "Identified from bank email"
                 else -> "Identified from incoming SMS"
             }
             
