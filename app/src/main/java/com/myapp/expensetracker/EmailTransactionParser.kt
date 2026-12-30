@@ -4,7 +4,7 @@ import kotlin.math.roundToLong
 
 /**
  * Reads a bank's transaction email. Pure text in, result out, so every rule can
- * be unit tested against sample emails.
+ * be unit tested against sample emails. ML Kit is passed in for the same reason.
  *
  * What makes them awkward: footers full of words like "OTP" and "credit card",
  * lines wrapped mid-sentence, and details laid out as tables.
@@ -47,12 +47,17 @@ object EmailTransactionParser {
     private val spaces = Regex("""[ \t\u00A0]+""")
     private val whitespace = Regex("""\s+""")
 
-    fun parse(
+    /**
+     * @param findMoney where amounts of money are in a text. The app passes
+     * [MlKitMoneyFinder]; the rules' own amount patterns add any it misses.
+     */
+    suspend fun parse(
         subject: String,
         body: String,
         rules: EmailRules,
         ignoreCardBills: Boolean = false,
-        cardBillPhrases: List<String> = emptyList()
+        cardBillPhrases: List<String> = emptyList(),
+        findMoney: suspend (String) -> List<IntRange> = { emptyList() }
     ): Result {
         val cleanSubject = clean(subject).replace(whitespace, " ").trim()
         rules.ignoredSubjectPhrases.firstOrNull { it.isIn(cleanSubject) }?.let {
@@ -72,7 +77,7 @@ object EmailTransactionParser {
             }
         }
 
-        val amounts = findAmounts(flat, rules)
+        val amounts = findAmounts(flat, findMoney(flat), rules)
         if (amounts.isEmpty()) {
             val mentionsMovement = (rules.debitPhrases + rules.creditPhrases).any { it.isIn(flat) }
             return if (mentionsMovement) {
@@ -131,21 +136,45 @@ object EmailTransactionParser {
 
     private class Amount(val value: Double, val range: IntRange)
 
-    private fun findAmounts(text: String, rules: EmailRules): List<Amount> =
-        rules.amountPatterns
+    private val rupeeMarker = Regex("""(?<![a-z])(?:rs|inr|rupees?)(?![a-z])|₹""", RegexOption.IGNORE_CASE)
+    private val number = Regex("""\d+(?:,\d+)*(?:\.\d{1,2})?""")
+
+    /**
+     * [money] marks where ML Kit saw an amount. The digits are read from the
+     * text itself: its own parts turn "450.5" into 450 and 5 hundredths.
+     */
+    private fun findAmounts(
+        text: String,
+        money: List<IntRange>,
+        rules: EmailRules
+    ): List<Amount> {
+        val fromPatterns = rules.amountPatterns
             .flatMap { it.findAll(text) }
-            .sortedBy { it.range.first }
-            .mapNotNull { match ->
-                val value = match.groupValues[1].replace(",", "").toDoubleOrNull()
+            .map { it.range to it.groupValues[1] }
+        val fromMlKit = money.mapNotNull { range ->
+            if (range.isEmpty() || range.first < 0 || range.last >= text.length) return@mapNotNull null
+            val found = text.substring(range)
+            // It reports every currency; $12 must not become ₹12.
+            if (!rupeeMarker.containsMatchIn(found)) return@mapNotNull null
+            number.find(found)?.let { range to it.value }
+        }.filter { (range, _) ->
+            fromPatterns.none { (known, _) -> known.first <= range.last && range.first <= known.last }
+        }
+
+        return (fromPatterns + fromMlKit)
+            .sortedBy { (range, _) -> range.first }
+            .mapNotNull { (range, digits) ->
+                val value = digits.replace(",", "").toDoubleOrNull()
                     ?.let { (it * 100).roundToLong() / 100.0 }
                     ?.takeIf { it > 0.0 } ?: return@mapNotNull null
-                val start = match.range.first
+                val start = range.first
                 val before = text.substring((start - rules.nonAmountLookback).coerceAtLeast(0), start)
                     // Only this sentence: a balance mentioned in the last one
                     // says nothing about this amount.
                     .substringAfterLast(". ")
-                if (rules.nonAmountWords.any { it.isIn(before) }) null else Amount(value, match.range)
+                if (rules.nonAmountWords.any { it.isIn(before) }) null else Amount(value, range)
             }
+    }
 
     private fun directionFor(text: String, amount: IntRange, rules: EmailRules): Direction? {
         fun nearest(phrases: List<Pair<String, Direction>>): Direction? = phrases

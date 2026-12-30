@@ -15,7 +15,7 @@ import java.net.URL
 /**
  * Scans older bank emails, from before email tracking was turned on.
  *
- * The email rules read the amount. The on-device model only settles what they
+ * ML Kit and the email rules read the amount. The on-device model only settles what they
  * can't: which way the money went, and the category. It never supplies an
  * amount, so it can't invent one.
  */
@@ -146,7 +146,7 @@ class LazySyncManager(private val context: Context) {
         }
     }
 
-    private fun read(llmInference: LlmInference, email: GmailMessage): Transaction? {
+    private suspend fun read(llmInference: LlmInference, email: GmailMessage): Transaction? {
         val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
         val rules = ExtractionRulesRepository.current()
         val sender = EmailSync.senderName(email.sender.orEmpty())
@@ -155,7 +155,8 @@ class LazySyncManager(private val context: Context) {
             body = email.body.orEmpty(),
             rules = rules.email,
             ignoreCardBills = prefs.getBoolean("ignore_cc_bills", false),
-            cardBillPhrases = rules.creditCardBillPhrases
+            cardBillPhrases = rules.creditCardBillPhrases,
+            findMoney = MlKitMoneyFinder::find
         )
 
         val transaction = when (result) {

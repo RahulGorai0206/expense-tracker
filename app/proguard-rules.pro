@@ -114,6 +114,12 @@
 -keep class com.myapp.expensetracker.PinnedWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseApplication { *; }
 
+# ── ML Kit (entity extraction) ──────────────────────────────────────────────
+# Model loading and the native bridge are reflective.
+-keep class com.google.mlkit.** { *; }
+-keep class com.google.android.gms.internal.mlkit_** { *; }
+-dontwarn com.google.mlkit.**
+
 # ── MediaPipe GenAI (Gemma on-device inference) ─────────────────────────────
 # Pure JNI: the native layer looks these up by name, so obfuscation breaks the
 # AI Lazy Sync at runtime with no compile-time warning.
