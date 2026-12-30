@@ -21,7 +21,7 @@
     <string name="privacy_section_3_title">Secure Cloud Sync</string>
     <string name="privacy_section_3_body">If you choose to enable Google Sheets Sync, your data is sent directly from your phone to your personal Google Sheet using the URL and API key you provide. This process is fully transparent, and no third-party (including the app developers) can intercept or view your records.</string>
     <string name="privacy_section_4_title">Automated Tracking</string>
-    <string name="privacy_section_4_body">The app requests permission to read SMS and Notifications only to detect transaction alerts. This processing happens locally on your device. We do not read personal chats, contact names, or any non-financial information.\n\nIf you choose Email as your transaction source, your own Google Apps Script reads emails under the one Gmail label you pick and sends them straight to your phone. The app never asks for any other emails, and SMS isn\'t read while Email is selected.</string>
+    <string name="privacy_section_4_body">If you choose a Gmail label in Settings, your own Google Apps Script reads emails under it and sends them straight to your phone, where transactions are picked out. The app never asks for any other emails, and never changes or deletes your mail.\n\nThe app doesn\'t read your SMS or notifications.</string>
     <string name="privacy_section_5_title">No Data Monetization</string>
     <string name="privacy_section_5_body">We do not sell, trade, or share your data with advertisers or any third-party companies. Since we don\'t collect your data, there is nothing for us to monetize.</string>
 
@@ -33,25 +33,19 @@
     <string name="setup_try_again">Tap to try again</string>
     <string name="setup_back">Back</string>
 
-    <string name="setup_sms_title">Automatic Tracking</string>
-    <string name="setup_sms_description">To automatically log your expenses, Expense Tracker needs to read incoming transaction SMS from your bank.</string>
-    <string name="setup_sms_reasoning">Why is this needed?\nThis allows the app to detect and categorize your spending in real-time without manual entry.</string>
 
-    <string name="setup_notification_access_title">RCS &amp; Messaging Tracking</string>
-    <string name="setup_notification_access_description">Apps like Google Messages use RCS (Rich Communication Services) which standard SMS apps cannot read. To track these, Expense Tracker needs Notification Access.</string>
-    <string name="setup_notification_access_reasoning">Privacy Note:\nExpense Tracker only reads notifications from bank senders to extract transaction data. We do not collect or store your personal chats or any other data.</string>
 
     <string name="setup_location_title">Expense Location</string>
-    <string name="setup_location_description">Granting location permission allows the app to tag where each transaction happened.</string>
+    <string name="setup_location_description">Location permission lets you save where a transaction happened when you add it yourself.</string>
     <string name="setup_location_reasoning">Why is this needed?\nHelpful for visualizing your spending patterns on a map and remembering where you spent your money.</string>
 
     <string name="setup_notification_title">Stay Updated</string>
-    <string name="setup_notification_description">Enable notifications to receive alerts about your budget limits and daily summaries.</string>
-    <string name="setup_notification_reasoning">Why is this needed?\nKeeping you informed helps you stay within your monthly budget goals.</string>
+    <string name="setup_notification_description">Enable notifications to approve new transactions and get occasional tips.</string>
+    <string name="setup_notification_reasoning">Why is this needed?\nEach transaction found in your bank emails is shown to you to accept or deny. Without notifications, they\'re added automatically after 30 seconds.</string>
 
     <string name="setup_background_title">Background Sync</string>
-    <string name="setup_background_description">To ensure no transaction is missed, Expense Tracker needs to run its monitoring service in the background.</string>
-    <string name="setup_background_reasoning">Why is this needed?\nAndroid may stop the app if not allowed in background, which would stop automatic tracking. We also recommend disabling battery optimization for Expense Tracker.</string>
+    <string name="setup_background_description">To find new bank emails on time, Expense Tracker needs to run checks in the background.</string>
+    <string name="setup_background_reasoning">Why is this needed?\nAndroid can delay background checks to save battery. Turning off battery optimization for Expense Tracker keeps them on schedule.</string>
 
     <string name="setup_name_title">What should we call you?</string>
     <string name="setup_name_description">You\'ll appear under this name in every split, so your share of a shared bill can be counted as your own spending. You can change it later in Settings.</string>
@@ -64,8 +58,8 @@
     <string name="setup_currency_prefix">₹ </string>
     <string name="setup_budget_error">Please enter a budget amount</string>
     <string name="setup_features_title">Powerful Features</string>
-    <string name="setup_feature_sms_title">Automatic SMS Tracking</string>
-    <string name="setup_feature_sms_desc">Ledger automatically detects transaction SMS to log your expenses.</string>
+    <string name="setup_feature_email_title">Automatic Email Tracking</string>
+    <string name="setup_feature_email_desc">New transactions are picked up from your bank\'s emails.</string>
     <string name="setup_feature_insights_title">Visual Insights</string>
     <string name="setup_feature_insights_desc">Get detailed breakdowns of your spending habits with intuitive charts.</string>
     <string name="setup_feature_cloud_title">Cloud Sync</string>
@@ -74,7 +68,7 @@
     <string name="setup_cloud_title">Cloud Sync Features</string>
     <string name="setup_cloud_description">Cloud Sync offers powerful features while keeping you in full control:\n\n• Automatic Backup: Never lose your data.\n• Multi-device Access: View your data on any device via Google Sheets.\n• Custom Analysis: Use Google Sheets tools to create your own reports.\n• Privacy: Your data goes directly from your phone to your Google Sheet.</string>
     <string name="setup_cloud_enable_label">Enable Cloud Sync</string>
-    <string name="setup_cloud_note">You can always change this later in Settings.</string>
+    <string name="setup_cloud_note">Cloud Sync is also how the app reads your bank emails. After setup, choose a Gmail label in Settings to turn that on. You can always change this later.</string>
     <string name="setup_cloud_url_label">Google Script URL</string>
     <string name="setup_cloud_url_placeholder">https://script.google.com/macros/s/&#8230;</string>
     <string name="setup_sheet_url_label">Google Sheet URL</string>

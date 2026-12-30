@@ -46,6 +46,9 @@ interface ProcessedEmailDao {
     @Query("SELECT COUNT(*) FROM processed_emails WHERE messageId = :messageId AND outcome != 'unreadable'")
     suspend fun countSettled(messageId: String): Int
 
+    @Query("SELECT COUNT(*) FROM processed_emails WHERE messageId = :messageId AND outcome = 'queued'")
+    suspend fun countQueued(messageId: String): Int
+
     /** Banks sometimes send two emails about one payment. */
     @Query(
         "SELECT COUNT(*) FROM processed_emails WHERE outcome = 'queued' " +

@@ -1,21 +1,28 @@
 package com.myapp.expensetracker
 
 import android.content.Context
-import android.provider.Telephony
 import android.util.Log
+import androidx.room.withTransaction
 import com.google.mediapipe.tasks.genai.llminference.LlmInference
 import com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
 import java.io.File
 import java.net.URL
-import java.util.*
-import kotlin.math.abs
 
+/**
+ * Scans older bank emails, from before email tracking was turned on.
+ *
+ * The email rules read the amount. The on-device model only settles what they
+ * can't: which way the money went, and the category. It never supplies an
+ * amount, so it can't invent one.
+ */
 class LazySyncManager(private val context: Context) {
     private val database = AppDatabase.getDatabase(context)
-    private val extractor = TransactionExtractor()
+
+    internal data class Answer(val isDebit: Boolean, val category: String)
 
     data class SyncProgress(
         val message: String,
@@ -27,14 +34,38 @@ class LazySyncManager(private val context: Context) {
     companion object {
         private const val MODEL_URL = "https://huggingface.co/rperuman/gemma-2b-it-cpu-int4.bin/resolve/main/gemma-2b-it-cpu-int4.bin"
         private const val MODEL_FILE_NAME = "gemma.bin"
+
+        /** An email and the SMS about the same payment can be minutes apart. */
+        private const val SMS_MATCH_WINDOW_MS = 15 * 60 * 1000L
+
+        /** Null means the model says it isn't a completed transaction. */
+        internal fun parseAnswer(response: String): Answer? {
+            if (response.trim().startsWith("INVALID", ignoreCase = true)) return null
+            val isDebit = Regex("""\b(DEBIT|CREDIT)\b""", RegexOption.IGNORE_CASE)
+                .find(response)?.value?.equals("DEBIT", ignoreCase = true) ?: return null
+            val category = Regex("""CATEGORY:\s*([a-zA-Z]+)""", RegexOption.IGNORE_CASE)
+                .find(response)?.groupValues?.get(1).orEmpty()
+            return Answer(
+                isDebit = isDebit,
+                category = CATEGORIES.firstOrNull { it.equals(category, ignoreCase = true) }
+                    ?: "Other"
+            )
+        }
+
+        private val CATEGORIES = listOf(
+            "Dining", "Transport", "Groceries", "Shopping", "Bills", "Entertainment", "Health"
+        )
     }
 
-    suspend fun syncMessagesInBackground(
+    suspend fun syncEmails(
         startDate: Long,
         endDate: Long,
         onProgress: suspend (SyncProgress) -> Unit
     ): Boolean = withContext(Dispatchers.IO) {
         try {
+            val label = EmailSource.current(context).label
+            if (label.isBlank()) throw GmailException("Choose a Gmail label first.")
+
             onProgress(SyncProgress("Checking AI model..."))
             val modelFile = File(context.filesDir, MODEL_FILE_NAME)
             if (!modelFile.exists()) {
@@ -43,6 +74,9 @@ class LazySyncManager(private val context: Context) {
                 }
             }
 
+            onProgress(SyncProgress("Fetching emails..."))
+            val emails = fetchEmails(label, startDate, endDate)
+
             onProgress(SyncProgress("Initializing AI..."))
             val options = LlmInferenceOptions.builder()
                 .setModelPath(modelFile.absolutePath)
@@ -50,74 +84,186 @@ class LazySyncManager(private val context: Context) {
                 .build()
 
             LlmInference.createFromOptions(context, options).use { llmInference ->
-                onProgress(SyncProgress("Fetching SMS messages..."))
-                val messages = fetchSmsMessages(startDate, endDate)
-                val prefs =
-                    context.getSharedPreferences("prefs", android.content.Context.MODE_PRIVATE)
-                val ignoreCcBills = prefs.getBoolean("ignore_cc_bills", false)
-                val trackOnlyDebits = prefs.getBoolean("track_only_debits", false)
-
-                var count = 0
-                messages.forEachIndexed { index, sms ->
-                    val current = index + 1
+                var added = 0
+                var alreadyRecorded = 0
+                emails.forEachIndexed { index, email ->
                     onProgress(
                         SyncProgress(
-                            message = "AI checking message $current/${messages.size}...",
-                            current = current,
-                            total = messages.size,
-                            added = count
+                            message = "Checking email ${index + 1}/${emails.size}...",
+                            current = index + 1,
+                            total = emails.size,
+                            added = added
                         )
                     )
-
-                    val transaction =
-                        extractWithAI(llmInference, sms.body, sms.sender, sms.timestamp)
-                            ?: return@forEachIndexed
-
-                    if (ignoreCcBills && extractor.isCreditCardBill(sms.body)) {
-                        AppLog.d("LazySync") { "Ignoring CC bill after AI check: ${sms.body}" }
-                        return@forEachIndexed
-                    }
-                    if (trackOnlyDebits && transaction.amount >= 0) {
-                        AppLog.d("LazySync") { "Skipping credit due to Track Only Debits: ${sms.body}" }
-                        return@forEachIndexed
-                    }
-
-                    val duplicateCount = database.transactionDao().checkDuplicate(
-                        transaction.date,
-                        transaction.amount,
-                        transaction.bodyHash,
-                        TransactionDedup.DB_DEDUP_WINDOW_MS
-                    )
-                    if (duplicateCount > 0) {
-                        Log.d("LazySync", "Duplicate skipped after AI scan")
-                        return@forEachIndexed
-                    }
-
-                    val localId = database.transactionDao().insertAndReturnId(transaction)
-                    GoogleSheetsLogger.logAsync(context, transaction, localId)
-                    count++
+                    val transaction = read(llmInference, email) ?: return@forEachIndexed
+                    if (save(email, transaction)) added++ else alreadyRecorded++
                 }
 
                 onProgress(
                     SyncProgress(
-                        message = "Sync complete! Added $count transactions.",
-                        current = messages.size,
-                        total = messages.size,
-                        added = count
+                        message = summary(emails.size, added, alreadyRecorded),
+                        current = emails.size,
+                        total = emails.size,
+                        added = added
                     )
                 )
-                if (count > 0) {
-                    enqueueWidgetUpdate(context)
-                }
+                if (added > 0) enqueueWidgetUpdate(context)
                 true
             }
+        } catch (e: CancellationException) {
+            throw e
         } catch (e: Throwable) {
-            Log.e("LazySync", "Error during background lazy sync", e)
+            Log.e("LazySync", "Lazy sync failed: ${e.javaClass.simpleName}")
             onProgress(SyncProgress("Error: ${e.localizedMessage}"))
             false
         }
     }
 
+    private fun summary(checked: Int, added: Int, alreadyRecorded: Int): String = buildString {
+        append("Checked $checked email${if (checked == 1) "" else "s"}, ")
+        append("added $added transaction${if (added == 1) "" else "s"}.")
+        // Otherwise "added 0" looks like the emails weren't understood.
+        if (alreadyRecorded > 0) append(" $alreadyRecorded already recorded or deleted before.")
+    }
+
+    /** Pages arrive oldest first, so the first email past [endDate] ends it. */
+    private suspend fun fetchEmails(
+        label: String,
+        startDate: Long,
+        endDate: Long
+    ): List<GmailMessage> {
+        val emails = mutableListOf<GmailMessage>()
+        var offset = 0
+        while (true) {
+            val page = GmailClient.fetch(context, label, startDate, offset)
+            val messages = page.messages.orEmpty().filterNotNull()
+            emails += messages.filter {
+                it.id != null && it.date != null && it.date in startDate..endDate
+            }
+            val pastEnd = messages.any { (it.date ?: 0L) > endDate }
+            if (page.has_more != true || messages.isEmpty() || pastEnd) return emails
+            offset += messages.size
+        }
+    }
+
+    private fun read(llmInference: LlmInference, email: GmailMessage): Transaction? {
+        val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
+        val rules = ExtractionRulesRepository.current()
+        val sender = EmailSync.senderName(email.sender.orEmpty())
+        val result = EmailTransactionParser.parse(
+            subject = email.subject.orEmpty(),
+            body = email.body.orEmpty(),
+            rules = rules.email,
+            ignoreCardBills = prefs.getBoolean("ignore_cc_bills", false),
+            cardBillPhrases = rules.creditCardBillPhrases
+        )
+
+        val transaction = when (result) {
+            is EmailTransactionParser.Result.Ignored -> return null
+
+            is EmailTransactionParser.Result.Parsed -> {
+                val payee = result.merchant ?: sender
+                val category = TransactionText.categorize(payee)
+                transaction(
+                    email, payee, result.amount, result.text,
+                    category = if (category != "Other") category else {
+                        ask(llmInference, result.text)?.category ?: category
+                    },
+                    type = "email"
+                )
+            }
+
+            is EmailTransactionParser.Result.Unreadable -> {
+                // No rupee amount, so there's nothing to record.
+                val amount = result.amount ?: return null
+                val answer = ask(llmInference, result.text) ?: return null
+                transaction(
+                    email, result.merchant ?: sender, if (answer.isDebit) -amount else amount,
+                    result.text, answer.category,
+                    type = "AI"
+                )
+            }
+        }
+        val creditNotWanted = transaction.amount > 0 && prefs.getBoolean("track_only_debits", false)
+        return transaction.takeUnless { creditNotWanted }
+    }
+
+    private fun transaction(
+        email: GmailMessage,
+        sender: String,
+        amount: Double,
+        text: String,
+        category: String,
+        type: String
+    ) = Transaction(
+        sender = sender,
+        amount = amount,
+        date = email.date!!,
+        body = text,
+        // Same identity EmailSync uses, so the two can't both record an email.
+        bodyHash = email.id!!.hashCode(),
+        category = category,
+        status = "Cleared",
+        type = type,
+        syncStatus = "pending"
+    )
+
+    /** Returns false when the payment is already recorded, or was and got deleted. */
+    private suspend fun save(email: GmailMessage, transaction: Transaction): Boolean {
+        val localId = database.withTransaction {
+            val known = database.processedEmailDao().countQueued(email.id!!) +
+                database.transactionDao().checkDuplicate(
+                    transaction.date,
+                    transaction.amount,
+                    transaction.bodyHash,
+                    TransactionApproval.DEDUP_WINDOW_MS
+                ) +
+                database.transactionDao().countSmsMatches(
+                    transaction.date,
+                    transaction.amount,
+                    SMS_MATCH_WINDOW_MS
+                )
+            if (known > 0) return@withTransaction null
+
+            database.processedEmailDao().upsert(
+                ProcessedEmail(
+                    messageId = email.id,
+                    outcome = ProcessedEmail.QUEUED,
+                    receivedAt = transaction.date,
+                    amount = transaction.amount
+                )
+            )
+            database.transactionDao().insertAndReturnId(transaction)
+        } ?: return false
+        GoogleSheetsLogger.logAsync(context, transaction, localId)
+        return true
+    }
+
+    private fun ask(llmInference: LlmInference, email: String): Answer? {
+        val prompt = """
+            <start_of_turn>user
+            You classify bank emails. Did money ALREADY move in or out of the customer's account?
+
+            Answer INVALID for OTPs, login alerts, bills or payments that are due, offers, and anything where no money has moved yet.
+            Otherwise answer in this exact format:
+            TYPE: (DEBIT if money went out, CREDIT if money came in)
+            CATEGORY: (Dining, Transport, Groceries, Shopping, Bills, Entertainment, Health, or Other)
+
+            Examples:
+            Email: "Your A/c XX123 was charged Rs 1200.50 at Swiggy"
+            Response: TYPE: DEBIT, CATEGORY: Dining
+
+            Email: "Rs 350.00 is now in your A/c XX456. UPI Ref 12345"
+            Response: TYPE: CREDIT, CATEGORY: Other
+
+            Email: "Your card payment of Rs 900 is due tomorrow"
+            Response: INVALID
+
+            Email: "$email"<end_of_turn>
+            <start_of_turn>model
+        """.trimIndent()
+        return parseAnswer(llmInference.generateResponse(prompt))
+    }
 
     fun isModelDownloaded(): Boolean {
         return File(context.filesDir, MODEL_FILE_NAME).exists()
@@ -201,278 +347,4 @@ class LazySyncManager(private val context: Context) {
             if (tempFile.exists()) tempFile.delete()
         }
     }
-
-    private fun fetchSmsMessages(startDate: Long, endDate: Long): List<SmsMessage> {
-        val messages = mutableListOf<SmsMessage>()
-        val seen = mutableSetOf<String>() // Dedup key: "$timestamp|$body"
-
-        // Query 1: Telephony.Sms.CONTENT_URI (standard SMS + some RCS)
-        // Use broader URI with type=1 filter to include RCS messages synced by Google Messages.
-        try {
-            val smsCursor = context.contentResolver.query(
-                Telephony.Sms.CONTENT_URI,
-                arrayOf(Telephony.Sms.BODY, Telephony.Sms.ADDRESS, Telephony.Sms.DATE),
-                "${Telephony.Sms.TYPE} = ? AND ${Telephony.Sms.DATE} >= ? AND ${Telephony.Sms.DATE} <= ?",
-                arrayOf(Telephony.Sms.MESSAGE_TYPE_INBOX.toString(), startDate.toString(), endDate.toString()),
-                "${Telephony.Sms.DATE} ASC"
-            )
-            smsCursor?.use {
-                val bodyIdx = it.getColumnIndex(Telephony.Sms.BODY)
-                val addrIdx = it.getColumnIndex(Telephony.Sms.ADDRESS)
-                val dateIdx = it.getColumnIndex(Telephony.Sms.DATE)
-                while (it.moveToNext()) {
-                    val body = it.getString(bodyIdx) ?: continue
-                    val sender = it.getString(addrIdx) ?: "Unknown"
-                    val ts = it.getLong(dateIdx)
-                    val key = "$ts|$body"
-                    if (seen.add(key)) {
-                        messages.add(SmsMessage(body = body, sender = sender, timestamp = ts))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.e("LazySync", "Error querying SMS content URI", e)
-        }
-
-        // Query 2: content://mms — Hierarchical MMS table (RCS fallbacks are synced here)
-        try {
-            val mmsUri = android.provider.Telephony.Mms.CONTENT_URI
-            val mmsCursor = context.contentResolver.query(
-                mmsUri,
-                arrayOf(android.provider.Telephony.Mms._ID, android.provider.Telephony.Mms.DATE),
-                "${android.provider.Telephony.Mms.MESSAGE_BOX} = ?",
-                arrayOf(android.provider.Telephony.Mms.MESSAGE_BOX_INBOX.toString()),
-                "${android.provider.Telephony.Mms.DATE} ASC"
-            )
-            mmsCursor?.use {
-                val idIdx = it.getColumnIndex(android.provider.Telephony.Mms._ID)
-                val dateIdx = it.getColumnIndex(android.provider.Telephony.Mms.DATE)
-
-                while (it.moveToNext()) {
-                    val mmsId = it.getString(idIdx) ?: continue
-                    var ts = it.getLong(dateIdx)
-                    
-                    // Normalize MMS date to milliseconds (some devices store as seconds)
-                    if (ts < 10000000000L) {
-                        ts *= 1000
-                    }
-                    if (ts < startDate || ts > endDate) continue
-
-                    // 1. Fetch plain text payload from part table
-                    var body = ""
-                    val partUri = android.net.Uri.parse("content://mms/part")
-                    val partCursor = context.contentResolver.query(
-                        partUri, null, "mid = ?", arrayOf(mmsId), null
-                    )
-                    partCursor?.use { pCursor ->
-                        val ctIdx = pCursor.getColumnIndex("ct")
-                        val textIdx = pCursor.getColumnIndex("text")
-                        if (ctIdx >= 0 && textIdx >= 0) {
-                            while (pCursor.moveToNext()) {
-                                val ct = pCursor.getString(ctIdx)
-                                if ("text/plain" == ct) {
-                                    val text = pCursor.getString(textIdx)
-                                    if (text != null) {
-                                        body += text
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    
-                    if (body.isBlank()) continue
-
-                    // 2. Fetch sender address from addr table (Type 137 is FROM)
-                    var sender = "Unknown"
-                    val addrUri = android.net.Uri.parse("content://mms/$mmsId/addr")
-                    val addrCursor = context.contentResolver.query(
-                        addrUri, arrayOf("address", "type"), "type = ?", arrayOf("137"), null
-                    )
-                    addrCursor?.use { aCursor ->
-                        val addrIdx = aCursor.getColumnIndex("address")
-                        if (addrIdx >= 0 && aCursor.moveToFirst()) {
-                            sender = aCursor.getString(addrIdx) ?: "Unknown"
-                        }
-                    }
-
-                    val key = "$ts|$body"
-                    if (seen.add(key)) {
-                        messages.add(SmsMessage(body = body, sender = sender, timestamp = ts))
-                    }
-                }
-            }
-        } catch (e: Exception) {
-            Log.w("LazySync", "content://mms/ query failed (expected on some devices): ${e.message}")
-        }
-
-        // Sort merged results by timestamp
-        messages.sortBy { it.timestamp }
-        return messages
-    }
-
-    private suspend fun extractWithAI(
-        llmInference: LlmInference,
-        body: String,
-        sender: String,
-        timestamp: Long
-    ): Transaction? {
-        // 1. Try reliable extraction first (ML Kit / Regex)
-        val reliableTxn = extractor.extractTransaction(body, sender, timestamp)
-
-        // 2. Prepare prompt with reliable info if available to ground the AI
-        val groundingPrompt = if (reliableTxn != null) {
-            "GIVEN: This is a ${if (reliableTxn.amount < 0) "DEBIT" else "CREDIT"} of ${
-                abs(
-                    reliableTxn.amount
-                )
-            }."
-        } else ""
-
-        val prompt = """
-            <start_of_turn>user
-            You are a bank SMS classifier. Your job is to decide if an SMS is a REAL bank transaction or not.
-
-            Answer INVALID for ALL of the following:
-            - OTP or verification code messages (even if they mention an amount)
-            - Login or sign-in alerts
-            - Fee/charges updates or policy notifications
-            - Credit card bill/statement/payment due reminders
-            - Promotional or marketing messages
-            - Any SMS that does NOT confirm money was actually debited or credited
-
-            A REAL transaction SMS must confirm that money has ALREADY moved (debited/credited/spent/received/transferred/paid/withdrawn).
-
-            If it IS a real transaction, extract ONLY the amount explicitly stated in the SMS — never invent or guess an amount. Respond in this exact format:
-            AMOUNT: (number only, use dot for decimals)
-            TYPE: (DEBIT or CREDIT)
-            CATEGORY: (Dining, Transport, Groceries, Shopping, Bills, Entertainment, Health, or Other)
-
-            $groundingPrompt
-
-            Examples:
-            SMS: "Your A/c XX123 debited by Rs 1200.50 for txn at Swiggy"
-            Response: AMOUNT: 1200.50, TYPE: DEBIT, CATEGORY: Dining
-
-            SMS: "Rs 350.00 credited to your A/c XX456. UPI Ref 12345"
-            Response: AMOUNT: 350.00, TYPE: CREDIT, CATEGORY: Other
-
-            SMS: "OTP is 123456 for txn of Rs 100.00"
-            Response: INVALID
-
-            SMS: "LOGIN to your Flipkart account using OTP 352547. DO NOT SHARE this code."
-            Response: INVALID
-
-            SMS: "Important Update on Fees and Charges for your Credit Card. View details: http://example.com"
-            Response: INVALID
-
-            SMS: "823132 is the OTP for transaction of INR 160.45 on Card 8303. Do not share OTP."
-            Response: INVALID
-
-            SMS: "$body"<end_of_turn>
-            <start_of_turn>model
-        """.trimIndent()
-        
-        val response = llmInference.generateResponse(prompt).trim()
-        Log.d("LazySync", "LLM Response: $response")
-
-        // Check for INVALID — look at the first line of response for robustness
-        val firstLine = response.lines().firstOrNull()?.trim() ?: ""
-        if (firstLine.contains("INVALID", ignoreCase = true) ||
-            (response.contains("INVALID", ignoreCase = true) && !response.contains(
-                "AMOUNT",
-                ignoreCase = true
-            ))
-        ) {
-            return null
-        }
-        
-        try {
-            // Updated regex to be more robust with whitespace and decimals
-            val amountMatch =
-                Regex("""AMOUNT:\s*([\d,]+\.?\d*)""", RegexOption.IGNORE_CASE).find(response)
-            val typeMatch =
-                Regex("""TYPE:\s*(DEBIT|CREDIT)""", RegexOption.IGNORE_CASE).find(response)
-            val categoryMatch =
-                Regex("""CATEGORY:\s*([a-zA-Z]+)""", RegexOption.IGNORE_CASE).find(response)
-
-            // Parse AI's amount fallback
-            val rawAmountStr = amountMatch?.groupValues?.get(1)
-            val amountStr = rawAmountStr?.replace(",", "")
-            val aiAmount = amountStr?.toDoubleOrNull() ?: 0.0
-
-            val rawCategory = categoryMatch?.groupValues?.get(1)?.lowercase() ?: "other"
-            val categoryStr =
-                rawCategory.replaceFirstChar { if (it.isLowerCase()) it.titlecase(Locale.getDefault()) else it.toString() }
-
-            // Priority Logic: Use reliable extraction for Amount and Type, AI for Category
-            return if (reliableTxn != null) {
-                Log.d("LazySync", "Using reliable extraction grounded by AI category: $categoryStr")
-                reliableTxn.copy(
-                    category = categoryStr,
-                    type = "AI",
-                    syncStatus = "pending"
-                )
-            } else if (aiAmount > 0) {
-                // Fallback to full AI if reliable extraction failed but AI found something
-                // Safety: reject if the AI hallucinated an amount not present in the SMS
-                // Check multiple format variants to avoid false positives from number formatting
-                val amountInBody = rawAmountStr != null && (
-                        body.contains(rawAmountStr) ||                                    // exact AI match "1200.50"
-                                body.contains(amountStr!!) ||                                      // without commas "1200.5"
-                                body.contains(
-                                    String.format(
-                                        "%.2f",
-                                        aiAmount
-                                    )
-                                ) ||                  // force 2 decimals "1200.50"
-                                body.contains(
-                                    aiAmount.toLong().toString()
-                                )                         // integer part "1200"
-                        )
-                if (rawAmountStr != null && !amountInBody) {
-                    Log.d(
-                        "LazySync",
-                        "AI hallucinated amount $aiAmount not found in SMS body, skipping"
-                    )
-                    return null
-                }
-                Log.d(
-                    "LazySync",
-                    "Reliable extraction failed, falling back to AI parsed amount: $aiAmount"
-                )
-
-                val lower = body.lowercase()
-                val isDebitByKeyword = lower.contains("debited") || lower.contains("spent") ||
-                        lower.contains("payment of") || lower.contains("paid") || lower.contains("withdrawn") ||
-                        lower.contains("deducted") || lower.contains("transferred to")
-                val isCreditByKeyword = lower.contains("credited") || lower.contains("received") ||
-                        lower.contains("deposited") || lower.contains("refund") || lower.contains("cashback")
-
-                val isDebit = when {
-                    isDebitByKeyword && !isCreditByKeyword -> true
-                    isCreditByKeyword && !isDebitByKeyword -> false
-                    else -> typeMatch?.groupValues?.get(1)?.equals("DEBIT", ignoreCase = true)
-                        ?: true
-                }
-
-                Transaction(
-                    sender = sender,
-                    amount = if (isDebit) -aiAmount else aiAmount,
-                    date = timestamp,
-                    body = body,
-                    category = categoryStr,
-                    status = "Cleared",
-                    type = "AI",
-                    syncStatus = "pending"
-                )
-            } else {
-                null
-            }
-        } catch (e: Exception) {
-            Log.e("LazySync", "Error parsing AI response", e)
-            return null
-        }
-    }
-
-    data class SmsMessage(val body: String, val sender: String, val timestamp: Long)
 }

@@ -13,7 +13,7 @@ import org.junit.Test
  */
 class EmailTransactionParserTest {
 
-    private val rules = ShippedRules.load().email!!
+    private val rules = ShippedRules.load().email
 
     private fun parse(subject: String, body: String) =
         EmailTransactionParser.parse(subject, body, rules)
@@ -142,7 +142,12 @@ class EmailTransactionParserTest {
     @Test
     fun `what can't be read is reported, never guessed`() {
         assertTrue(parse("Alert", "USD 12.00 was spent on your card at GITHUB on 12-12-26.") is Result.Unreadable)
-        assertTrue(parse("Alert", "Regarding Rs 500 on your account.") is Result.Unreadable)
+
+        // Lazy Sync asks the model about these, so it needs the amount.
+        val unclear = parse("Alert", "Regarding Rs 500 on your account.") as Result.Unreadable
+        assertEquals(500.0, unclear.amount!!, 0.0)
+        val foreign = parse("Alert", "USD 12.00 was spent on your card.") as Result.Unreadable
+        assertNull(foreign.amount)
     }
 
     @Test

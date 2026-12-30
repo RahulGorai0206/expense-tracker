@@ -24,7 +24,7 @@ class ExpenseApplication : Application() {
         // Installed first so it captures failures in the rest of startup.
         CrashReporter.install(this)
 
-        // Load the SMS parsing rules before any receiver can fire.
+        // Load the detection rules before any background work can run.
         ExtractionRulesRepository.initialize(this)
 
         startKoin {
@@ -35,6 +35,7 @@ class ExpenseApplication : Application() {
         // Schedule daily update check at 6 PM IST
         UpdateCheckWorker.scheduleNextCheck(this)
         FeatureNudgeWorker.ensureScheduled(this)
+        EmailSource.removeSmsLeftovers(this)
         EmailSyncWorker.ensureScheduled(this)
 
         // Recover transactions whose approval window was cut short by a reboot,

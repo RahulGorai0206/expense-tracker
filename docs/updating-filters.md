@@ -1,6 +1,6 @@
-# Updating SMS Filters & Extraction Rules
+# Updating the Email Detection Rules
 
-The rules that decide **whether an SMS is a transaction**, **how much it was for**, and **which
+The rules that decide **whether a bank email is a transaction**, **how much it was for**, and **which
 category it belongs to** live in a single file:
 
 ```
@@ -40,13 +40,13 @@ rules/extraction-rules.json  (this repo, main branch)
    filesDir/remote_resources/extraction-rules.json
             │
             ▼
-   TransactionExtractor  (next SMS uses it — no restart needed)
+   EmailTransactionParser  (next check uses it — no restart needed)
 ```
 
 A copy is also bundled in the APK as `assets/extraction-rules.json`. The app resolves in this
 order:
 
-1. Downloaded copy, if one exists and still parses
+1. Downloaded copy, if one exists, still parses, and isn't older than the bundled one
 2. Bundled copy that shipped with the build
 
 So a bad download can never leave a user worse off than the version they installed. If a previously
@@ -63,47 +63,22 @@ restored on next launch.
 
 ```jsonc
 {
-  "schemaVersion": 1,      // format version — bump only when the app learns new fields
-  "version": 2,            // rules version — MUST increase on every change
-  "releasedAt": "2026-08-16",
+  "schemaVersion": 2,      // format version — bump only when the app learns new fields
+  "version": 6,            // rules version — MUST increase on every change
+  "releasedAt": "2026-12-30",
   "notes": "What changed and why.",
-
-  "spendKeywords":  ["debited", "spent", "dr."],
-  "receiveKeywords": ["credited", "refunded", "cr."],
-
-  "otpPhrases":              ["otp", "verification code"],
-  "nonTransactionalPhrases": ["pre-approved", "require consent"],
-  "txnDisqualifiers":        ["limit", "alert", "password", "pin"],
-  "creditCardBillPhrases":   ["total amount due", "minimum amount due"],
-
-  "amountPatterns": [
-    "(?:Rs\\.?|INR|₹)\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)"
-  ],
-  "balanceLookback": 15,
-
-  "categories": {
-    "Dining": ["Swiggy", "Zomato", "Cafe"]
-  }
+  "creditCardBillPhrases": ["total amount due", "minimum amount due"],
+  "categories": { "Dining": ["Swiggy", "Zomato", "Cafe"] },
+  "email": { "debitPhrases": ["debited", "spent"], "creditPhrases": ["credited"] /* ... */ }
 }
 ```
-
-### Field reference
 
 | Field | Purpose |
 |---|---|
 | `version` | **Must increase.** The app refuses anything lower than what's installed, and treats equal as "already current". |
 | `releasedAt` | Shown in Settings so users can see how fresh their rules are. |
-| `spendKeywords` | Any match ⇒ money went **out**. Matched on word boundaries. |
-| `receiveKeywords` | Any match ⇒ money came **in**. |
-| `otpPhrases` | Message is discarded outright. |
-| `nonTransactionalPhrases` | Message is discarded outright — promos, limit changes, marketing. |
-| `txnDisqualifiers` | Words that, appearing just after `txn`, mean it isn't a transaction ("txn limit"). |
-| `creditCardBillPhrases` | Marks a message as a card statement, skipped when *Ignore CC Bills* is on. |
-| `amountPatterns` | Regexes for the amount. **Group 1 must be the number.** Tried in order; first non-balance match wins. |
-| `balanceLookback` | Characters scanned before a matched amount for `bal`/`balance`, so account balances aren't logged as spending. Range 0–200. |
-| `categories` | Category name → merchant keywords. First matching category wins. |
-
-| `email` | Rules for the [Email source](email-source.md). Separate from everything above, so editing one can't break the other. |
+| `creditCardBillPhrases` | Marks an email as a card bill, skipped when *Ignore CC Bills* is on. |
+| `categories` | Category name → merchant keywords, matched anywhere in the merchant's name. First match wins. |
 
 ### The `email` section
 
@@ -113,7 +88,7 @@ restored on next launch.
 | `ignoredSubjectPhrases` / `ignoredPhrases` | Email is skipped: OTPs, statements, declined and upcoming payments. |
 | `debitPhrases` / `creditPhrases` | The one nearest the amount decides the direction. |
 | `weakDebitPhrases` | Mean a debit only when nothing from the two lists above is near. |
-| `amountPatterns` | As above; group 1 is the number. |
+| `amountPatterns` | Regexes for the amount. **Group 1 must be the number.** |
 | `nonAmountWords`, `nonAmountLookback` | Words that, this many characters before an amount, mark it as a balance or limit. |
 | `merchantLabels` | Labels in table-style emails ("Merchant Name: ..."). |
 | `merchantPatterns` | Regexes tried in order; group 1 is the merchant. |
@@ -126,30 +101,18 @@ Matching is case-insensitive throughout — write keywords in whatever case read
 
 ## Common tasks
 
-### Stop a message being tracked
+### Stop an email being tracked
 
-Find a phrase that is distinctive to the unwanted message and **absent from real transactions**,
-then add it to `nonTransactionalPhrases`.
+Find a phrase that is distinctive to the unwanted email and **absent from real transactions**, then
+add it to `ignoredPhrases`, or to `ignoredSubjectPhrases` if it's in the subject. Prefer two or three
+words. Single common words will silently swallow real transactions.
 
-```jsonc
-"nonTransactionalPhrases": [
-  "...",
-  "require consent"      // YES Bank "funds available, require consent" promos
-]
-```
+### Start tracking an email that's being missed
 
-Prefer a two- or three-word phrase. Single common words will silently swallow real transactions.
-
-### Start tracking a message that's being missed
-
-Work out which part is missing. Usually it's the debit/credit marker.
-
-```
-Dear Customer, Acct XXX421 Dr. INR 16,498.87 on 07/07/26 to CRED Club; Bal INR 2,769.96
-```
-
-This has no `debited` / `spent` / `paid` — its marker is `Dr.`. Adding `"dr."` to `spendKeywords`
-(and `"cr."` to `receiveKeywords`) makes it work.
+Look in Settings → Email Tracking → **Emails we couldn't read** for the reason. "Couldn't tell if
+money went in or out" means its wording is missing from `debitPhrases` or `creditPhrases`; "No rupee
+amount found" means `amountPatterns` doesn't cover how the amount is written. Unread emails are tried
+again for a day, so a quick fix picks them up by itself.
 
 ### Add a category or merchant
 
@@ -178,26 +141,12 @@ Remember JSON needs backslashes doubled: `\\d`, not `\d`.
 
 ## Word-boundary matching (read this first)
 
-Keywords match **whole words**, not substrings. This is the single most important thing to
-understand before editing keyword lists.
+Phrases match **whole words**, not parts of words. Plain substring matching once found `sent` inside
+"con**sent**" and logged a promotion as a ₹58,000 spend.
 
-It exists because plain substring matching caused real bugs:
-
-| Message | Substring match | Word-boundary match |
-|---|---|---|
-| `...require **consent** to continue...` | `sent` matched ⇒ logged a ₹58,000 spend | no match ✓ |
-| `...**addr**ess on file...` | `dr` would match | no match ✓ |
-
-Consequences when you edit:
-
-- **Short markers are safe.** `dr.` only matches `Dr.` as its own token, never inside `address`.
-- **Prefixed forms no longer match.** `paid` does *not* match `prepaid`; `payment` does not match
-  `repayment`. If you need those, add them as their own keywords.
-- **Trailing punctuation is respected.** `dr.` anchors on its left edge only, so it matches `Dr.`
-  and `dr.` but not `drive`.
-
-`nonTransactionalPhrases`, `otpPhrases` and `creditCardBillPhrases` are matched as plain
-substrings, since they're distinctive multi-word phrases.
+- `paid` does *not* match `prepaid`. If you need a prefixed form, add it as its own phrase.
+- Trailing punctuation is respected: `not you?` matches "Not you?".
+- `categories` are the exception: they match anywhere in the merchant's name.
 
 ---
 
@@ -211,11 +160,10 @@ Rejected if:
 - it isn't valid JSON
 - `schemaVersion` is newer than the app understands
 - `version` is missing, or lower than the installed version
-- `spendKeywords` or `receiveKeywords` is empty *(this would disable detection entirely)*
-- `amountPatterns` is empty, or any pattern fails to compile, has no capture group, or exceeds
-  300 characters
-- more than 32 amount patterns
-- `balanceLookback` is outside 0–200
+- the `email` section is missing, or its `debitPhrases`, `creditPhrases` or `amountPatterns` is empty
+- any pattern fails to compile, has no capture group, or exceeds 300 characters
+- a pattern list has more than 32 entries
+- `nonAmountLookback` is outside 0–200
 
 Blank and `null` entries inside lists are dropped rather than failing the file. Empty category
 lists are dropped too.
@@ -231,14 +179,14 @@ build rather than reaching users:
 ./gradlew :app:testDebugUnitTest
 ```
 
-Add a regression test for anything you fix, using the actual message text — see
-`TransactionExtractorTest` for the pattern:
+Add a regression test for anything you fix, using the email's actual wording with account numbers
+removed. See `EmailTransactionParserTest`:
 
 ```kotlin
 @Test
-fun `yes bank consent promo is not a transaction`() {
-    assertFalse(extractor.isSpendMessage(yesBankConsentPromo.lowercase()))
-    assertTrue(extractor.isNonTransactional(yesBankConsentPromo))
+fun `my bank's debit alert`() {
+    val tx = parsed("Transaction alert", "Rs.45.00 has been debited from ...")
+    assertEquals(-45.0, tx.amount, 0.0)
 }
 ```
 
@@ -258,7 +206,7 @@ Users then get it from **Settings → Detection Rules → refresh**. There's a *
 Filters** action there too, which drops any downloaded update and returns to the rules that shipped
 with their build.
 
-> Anyone who can push to `main` changes how every installed app parses SMS. Validation limits the
+> Anyone who can push to `main` changes how every installed app reads bank emails. Validation limits the
 > blast radius to *bad* rules rather than arbitrary code — regexes are data, never executable — but
 > treat this file as a live control channel and review changes accordingly.
 

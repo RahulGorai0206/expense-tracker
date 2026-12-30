@@ -21,12 +21,11 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.myapp.expensetracker.AppDatabase
+import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ExpenseWidgetReceiver
 import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.MainActivity
 import com.myapp.expensetracker.R
-import com.myapp.expensetracker.SmsMonitorService
-import com.myapp.expensetracker.TransactionSourceStore
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
@@ -79,17 +78,14 @@ class FeatureNudgeWorker(
         val transactionCount = db.transactionDao().getActiveTransactionCount()
         val scriptUrl = prefs.getString("script_url", "").orEmpty()
         val apiKey = prefs.getString("api_key", "").orEmpty()
-        // Suggestions about SMS features are pointless while SMS is off.
-        val usesEmail = TransactionSourceStore.isEmail(applicationContext)
 
         return FeatureNudgePlanner.FeatureUsageState(
             setupComplete = prefs.getBoolean("is_setup_complete", false),
             notificationsAllowed = areNotificationsAllowed(applicationContext),
             hasBudget = budget > 0.0,
             cloudSyncConfigured = scriptUrl.isNotBlank() && apiKey.isNotBlank(),
-            backgroundSmsMonitoringEnabled = usesEmail || SmsMonitorService.isEnabled(applicationContext),
-            notificationListenerEnabled = usesEmail || isNotificationListenerEnabled(applicationContext),
-            aiModelDownloaded = usesEmail || LazySyncManager(applicationContext).isModelDownloaded(),
+            emailTrackingEnabled = EmailSource.current(applicationContext).isOn,
+            aiModelDownloaded = LazySyncManager(applicationContext).isModelDownloaded(),
             homeWidgetPinned = hasHomeWidget(applicationContext),
             transactionCount = transactionCount
         )
@@ -194,11 +190,6 @@ class FeatureNudgeWorker(
                         context,
                         Manifest.permission.POST_NOTIFICATIONS
                     ) == PackageManager.PERMISSION_GRANTED
-        }
-
-        fun isNotificationListenerEnabled(context: Context): Boolean {
-            return NotificationManagerCompat.getEnabledListenerPackages(context)
-                .contains(context.packageName)
         }
 
         fun hasHomeWidget(context: Context): Boolean {

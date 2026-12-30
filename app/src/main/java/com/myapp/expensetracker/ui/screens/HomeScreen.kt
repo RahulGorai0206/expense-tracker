@@ -34,8 +34,7 @@ import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.viewmodel.HomeViewModel
 import org.koin.androidx.compose.koinViewModel
 import com.myapp.expensetracker.Transaction
-import com.myapp.expensetracker.TransactionSource
-import com.myapp.expensetracker.TransactionSourceStore
+import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ui.components.BudgetEditSheet
 import com.myapp.expensetracker.ui.components.EmptyState
 import com.myapp.expensetracker.ui.components.TransactionListSkeleton
@@ -56,8 +55,8 @@ fun HomeScreen(onTransactionClick: (Transaction) -> Unit, onSeeAllClick: () -> U
     val smartSuggestions by viewModel.smartSuggestions.collectAsState()
     var showManualLog by remember { mutableStateOf(false) }
     var showBudgetEdit by remember { mutableStateOf(false) }
-    val sourceState by remember { TransactionSourceStore.observe(context) }
-        .collectAsState(initial = remember { TransactionSourceStore.current(context) })
+    val sourceState by remember { EmailSource.observe(context) }
+        .collectAsState(initial = remember { EmailSource.current(context) })
 
     if (showManualLog) {
         ManualTransactionBottomSheet(
@@ -444,8 +443,7 @@ fun HomeScreen(onTransactionClick: (Transaction) -> Unit, onSeeAllClick: () -> U
             ) {
                 Icon(Icons.Default.Add, contentDescription = "Add Transaction")
             }
-            // SMS arrive on their own; only email has something to check.
-            if (sourceState.source == TransactionSource.EMAIL) EmailSyncButton()
+            if (sourceState.isOn) EmailSyncButton()
         }
     }
 }
@@ -463,7 +461,7 @@ private fun EmailSyncButton() {
     LaunchedEffect(isSyncing) {
         if (!isSyncing && wasSyncing && startedHere) {
             startedHere = false
-            val result = TransactionSourceStore.current(context)
+            val result = EmailSource.current(context)
             val message = result.lastError ?: when (result.lastFound) {
                 0 -> "No new transactions"
                 1 -> "1 new transaction found"

@@ -14,7 +14,7 @@ class BootReceiver : BroadcastReceiver() {
         if (intent.action == Intent.ACTION_BOOT_COMPLETED ||
             intent.action == Intent.ACTION_MY_PACKAGE_REPLACED
         ) {
-            Log.d("BootReceiver", "Device booted / app updated — checking if monitoring is enabled")
+            Log.d("BootReceiver", "Device booted / app updated")
             FeatureNudgeWorker.ensureScheduled(context)
 
             // Timeout alarms don't survive a reboot; recover anything they left
@@ -28,10 +28,6 @@ class BootReceiver : BroadcastReceiver() {
                 } finally {
                     pendingResult.finish()
                 }
-            }
-            if (SmsMonitorService.isEnabled(context)) {
-                SmsMonitorService.start(context)
-                Log.d("BootReceiver", "SmsMonitorService started after boot")
             }
         }
     }

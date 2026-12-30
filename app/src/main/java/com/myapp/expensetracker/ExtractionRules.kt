@@ -6,7 +6,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
 /**
- * The SMS parsing rules, loaded from a versioned file rather than compiled in,
+ * The rules for reading bank emails, loaded from a versioned file rather than compiled in,
  * so filters can be corrected without shipping an APK.
  *
  * Every field is nullable at the parse boundary: this file can be edited in a
@@ -18,22 +18,13 @@ data class ExtractionRulesFile(
     val version: Int? = null,
     val releasedAt: String? = null,
     val notes: String? = null,
-    val spendKeywords: List<String?>? = null,
-    val receiveKeywords: List<String?>? = null,
-    val weakDirectionKeywords: List<String?>? = null,
-    val otpPhrases: List<String?>? = null,
-    val nonTransactionalPhrases: List<String?>? = null,
-    val txnDisqualifiers: List<String?>? = null,
     val creditCardBillPhrases: List<String?>? = null,
-    val amountPatterns: List<String?>? = null,
-    val balanceLookback: Int? = null,
     // Element types are nullable throughout: Gson bypasses Kotlin's null checks,
     // so a hand-edited `[null]` in the published file would otherwise NPE here.
     val categories: Map<String, List<String?>?>? = null,
     val email: EmailRulesFile? = null
 )
 
-/** The "email" section: rules for bank emails, kept apart from the SMS ones. */
 data class EmailRulesFile(
     val footerMarkers: List<String?>? = null,
     val ignoredSubjectPhrases: List<String?>? = null,
@@ -72,29 +63,14 @@ data class EmailRules(
 data class ExtractionRules(
     val version: Int,
     val releasedAt: String,
-    val spendKeywords: List<String>,
-    val receiveKeywords: List<String>,
-    /**
-     * Keywords that prove a transaction happened but not which way the money
-     * went ("txn", "payment", "transferred"). They stay in the spend/receive
-     * lists so a message carrying nothing else still gets a direction, but they
-     * lose to an unambiguous marker when both directions match.
-     */
-    val weakDirectionKeywords: List<String>,
-    val otpPhrases: List<String>,
-    val nonTransactionalPhrases: List<String>,
-    val txnDisqualifiers: List<String>,
     val creditCardBillPhrases: List<String>,
-    val amountPatterns: List<Regex>,
-    val balanceLookback: Int,
     val categories: Map<String, List<String>>,
-    /** Null when the file predates email support; email mode then can't parse. */
-    val email: EmailRules? = null
+    val email: EmailRules
 )
 
 object ExtractionRulesParser {
 
-    const val SUPPORTED_SCHEMA_VERSION = 1
+    const val SUPPORTED_SCHEMA_VERSION = 2
 
     private const val MAX_PATTERNS = 32
     private const val MAX_PATTERN_LENGTH = 300
@@ -122,29 +98,14 @@ object ExtractionRulesParser {
         val version = file.version
             ?: return Result.Failure("Rules are missing a version number.")
 
-        // Detection breaks entirely without these two, so they are mandatory.
-        val spend = file.spendKeywords.clean()
-        if (spend.isEmpty()) return Result.Failure("No spend keywords defined.")
-        val receive = file.receiveKeywords.clean()
-        if (receive.isEmpty()) return Result.Failure("No receive keywords defined.")
-
-        val rawPatterns = file.amountPatterns.clean()
-        if (rawPatterns.isEmpty()) return Result.Failure("No amount patterns defined.")
-        val patterns = try {
-            compile(rawPatterns, "An amount pattern")
-        } catch (e: InvalidPattern) {
-            return Result.Failure(e.reason)
-        }
-
-        val lookback = file.balanceLookback ?: 15
-        if (lookback !in 0..200) return Result.Failure("balanceLookback is out of range.")
-
         val categories = file.categories.orEmpty()
             .mapValues { (_, keywords) -> keywords.clean() }
             .filterValues { it.isNotEmpty() }
 
+        // Detection doesn't work at all without this section.
+        val emailFile = file.email ?: return Result.Failure("No email rules defined.")
         val email = try {
-            file.email?.let(::parseEmail)
+            parseEmail(emailFile)
         } catch (e: InvalidPattern) {
             return Result.Failure(e.reason)
         }
@@ -153,17 +114,7 @@ object ExtractionRulesParser {
             ExtractionRules(
                 version = version,
                 releasedAt = file.releasedAt?.takeIf { it.isNotBlank() } ?: "unknown",
-                spendKeywords = spend,
-                receiveKeywords = receive,
-                // Optional: absent in v1 files, and an old app reading a newer
-                // file simply ignores it and keeps the pre-tie-break behaviour.
-                weakDirectionKeywords = file.weakDirectionKeywords.clean(),
-                otpPhrases = file.otpPhrases.clean(),
-                nonTransactionalPhrases = file.nonTransactionalPhrases.clean(),
-                txnDisqualifiers = file.txnDisqualifiers.clean(),
                 creditCardBillPhrases = file.creditCardBillPhrases.clean(),
-                amountPatterns = patterns,
-                balanceLookback = lookback,
                 categories = categories,
                 email = email
             )
@@ -224,11 +175,7 @@ object ExtractionRulesParser {
             .take(MAX_TERMS_PER_LIST)
 }
 
-/**
- * Holds the rule set currently in force. Initialised once at app startup so the
- * broadcast receivers, which construct [TransactionExtractor] on the fly, don't
- * each need a Context.
- */
+/** Holds the rule set currently in force. Initialised once at app startup. */
 object ExtractionRulesRepository {
 
     @Volatile

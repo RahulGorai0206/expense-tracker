@@ -1,5 +1,6 @@
 package com.myapp.expensetracker
 
+import android.app.NotificationManager
 import android.content.Context
 import android.content.SharedPreferences
 import androidx.core.content.edit
@@ -8,30 +9,22 @@ import kotlinx.coroutines.channels.awaitClose
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.callbackFlow
 
-/** Where automatic transactions come from. Exactly one is active at a time. */
-enum class TransactionSource(val id: String) {
-    SMS("sms"),
-    EMAIL("email");
-
-    companion object {
-        fun fromId(id: String?): TransactionSource = entries.firstOrNull { it.id == id } ?: SMS
-    }
-}
-
 data class EmailSourceState(
-    val source: TransactionSource = TransactionSource.SMS,
+    /** Blank while email tracking is off. */
     val label: String = "",
-    /** Emails from before this moment are never read. */
+    /** The regular check never reads emails from before this moment. */
     val startedAt: Long = 0L,
     /** When the last complete check began; 0 if there hasn't been one. */
     val lastCheckedAt: Long = 0L,
     val lastFound: Int = 0,
     val lastError: String? = null
-)
+) {
+    val isOn: Boolean get() = label.isNotBlank()
+}
 
-object TransactionSourceStore {
+/** Which Gmail label transactions are read from, and how the last check went. */
+object EmailSource {
 
-    const val KEY_SOURCE = "transaction_source"
     const val KEY_LABEL = "email_label"
     private const val KEY_STARTED_AT = "email_started_at"
     private const val KEY_CHECKED_AT = "email_last_checked_at"
@@ -49,7 +42,6 @@ object TransactionSourceStore {
 
     fun current(context: Context): EmailSourceState = prefs(context).let {
         EmailSourceState(
-            source = TransactionSource.fromId(it.getString(KEY_SOURCE, null)),
             label = it.getString(KEY_LABEL, "").orEmpty(),
             startedAt = it.getLong(KEY_STARTED_AT, 0L),
             lastCheckedAt = it.getLong(KEY_CHECKED_AT, 0L),
@@ -57,9 +49,6 @@ object TransactionSourceStore {
             lastError = it.getString(KEY_ERROR, null)
         )
     }
-
-    /** Every SMS detection path checks this before doing anything. */
-    fun isEmail(context: Context): Boolean = current(context).source == TransactionSource.EMAIL
 
     fun observe(context: Context): Flow<EmailSourceState> = callbackFlow {
         val prefs = prefs(context)
@@ -72,38 +61,34 @@ object TransactionSourceStore {
     }
 
     /**
-     * Switches to reading emails under [label], starting now. Already doing
-     * exactly that is left alone: "Sync Now" re-applies the backed-up settings
-     * every time, and moving the start forward then would skip emails.
+     * Reads emails under [label], starting now. Already doing exactly that is
+     * left alone: "Sync Now" re-applies the backed-up settings every time, and
+     * moving the start forward then would skip emails.
      */
-    fun useEmail(context: Context, label: String) {
-        val now = current(context)
-        if (now.source != TransactionSource.EMAIL || now.label != label) {
-            // Written before the service is stopped: it restarts itself unless
-            // it can already see that SMS is off.
+    fun start(context: Context, label: String) {
+        if (current(context).label != label) {
             prefs(context).edit(commit = true) {
-                putString(KEY_SOURCE, TransactionSource.EMAIL.id)
+                clearProgress()
                 putString(KEY_LABEL, label)
                 putLong(KEY_STARTED_AT, System.currentTimeMillis())
-                remove(KEY_CHECKED_AT)
-                remove(KEY_FOUND)
-                remove(KEY_ERROR)
             }
-            SmsMonitorService.stop(context)
         }
         EmailSyncWorker.ensureScheduled(context)
     }
 
-    fun useSms(context: Context) {
-        if (!isEmail(context)) return
+    fun stop(context: Context) {
         prefs(context).edit(commit = true) {
-            putString(KEY_SOURCE, TransactionSource.SMS.id)
-            remove(KEY_ERROR)
-            // Start from the newest SMS, not from where monitoring left off.
-            remove(SmsMonitorService.PREF_LAST_SMS_ID)
+            clearProgress()
+            remove(KEY_LABEL)
         }
         EmailSyncWorker.cancel(context)
-        if (SmsMonitorService.isEnabled(context)) SmsMonitorService.start(context)
+    }
+
+    private fun SharedPreferences.Editor.clearProgress() {
+        remove(KEY_STARTED_AT)
+        remove(KEY_CHECKED_AT)
+        remove(KEY_FOUND)
+        remove(KEY_ERROR)
     }
 
     fun recordSuccess(context: Context, checkStartedAt: Long, found: Int) =
@@ -119,4 +104,19 @@ object TransactionSourceStore {
 
     internal fun fetchSince(state: EmailSourceState): Long =
         maxOf(state.startedAt, state.lastCheckedAt - OVERLAP_MS)
+
+    /** Clears what versions that read SMS left behind. */
+    fun removeSmsLeftovers(context: Context) {
+        val prefs = prefs(context)
+        // A label kept from before switching back to SMS would resume from its
+        // old start date and bring in everything SMS has recorded since.
+        if (prefs.getString("transaction_source", null) == "sms") stop(context)
+        prefs.edit {
+            remove("transaction_source")
+            remove("background_monitoring")
+            remove("last_processed_sms_id")
+        }
+        context.getSystemService(NotificationManager::class.java)
+            .deleteNotificationChannel("sms_monitor_channel")
+    }
 }

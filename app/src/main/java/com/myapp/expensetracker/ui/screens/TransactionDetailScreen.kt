@@ -338,9 +338,9 @@ fun TransactionDetailScreen(initialTransaction: Transaction, onBack: () -> Unit)
             val sourceValue = currentTransaction.sender
             val sourceSub = when (currentTransaction.type) {
                 "manual" -> "Manual entry via Dashboard"
-                "AI" -> "Historical SMS analyzed by On-Device AI"
+                "AI" -> "Older message analyzed by on-device AI"
                 "email" -> "Identified from bank email"
-                else -> "Identified from incoming SMS"
+                else -> "Identified from an SMS"
             }
             
             DetailCard(sourceLabel, sourceValue, null, sourceSub)
@@ -384,13 +384,6 @@ fun TransactionDetailScreen(initialTransaction: Transaction, onBack: () -> Unit)
                     Spacer(modifier = Modifier.width(12.dp))
                     Text("View on Google Maps", fontWeight = FontWeight.Bold)
                 }
-            } else if (currentTransaction.type == "automated") {
-                DetailCard(
-                    label = "LOCATION",
-                    value = "Not captured",
-                    icon = Icons.Default.LocationOff,
-                    subValue = "Enable 'Allow all the time' location permission in Settings."
-                )
             }
             
             Spacer(modifier = Modifier.height(32.dp))

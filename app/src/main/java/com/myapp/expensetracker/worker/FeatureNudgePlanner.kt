@@ -26,8 +26,7 @@ object FeatureNudgePlanner {
         val notificationsAllowed: Boolean,
         val hasBudget: Boolean,
         val cloudSyncConfigured: Boolean,
-        val backgroundSmsMonitoringEnabled: Boolean,
-        val notificationListenerEnabled: Boolean,
+        val emailTrackingEnabled: Boolean,
         val aiModelDownloaded: Boolean,
         val homeWidgetPinned: Boolean,
         val transactionCount: Int
@@ -85,35 +84,25 @@ object FeatureNudgePlanner {
                     )
                 )
             }
-            if (!state.backgroundSmsMonitoringEnabled) {
+            // Useless until there's a script to read Gmail through.
+            if (state.cloudSyncConfigured && !state.emailTrackingEnabled) {
                 add(
                     featureCandidate(
-                        id = "background_sms",
+                        id = "email_tracking",
                         notificationId = 3103,
-                        title = "Capture new SMS expenses automatically",
-                        text = "Turn on background monitoring so new bank messages can be detected.",
-                        targetArea = "settings_sms_monitoring"
+                        title = "Track expenses from bank emails",
+                        text = "Choose a Gmail label in Settings and new transactions are added for you.",
+                        targetArea = "settings_email_tracking"
                     )
                 )
             }
-            if (!state.notificationListenerEnabled) {
-                add(
-                    featureCandidate(
-                        id = "notification_tracking",
-                        notificationId = 3104,
-                        title = "Track notification and RCS transactions",
-                        text = "Enable notification access to catch transactions that do not arrive as SMS.",
-                        targetArea = "settings_notification_access"
-                    )
-                )
-            }
-            if (!state.aiModelDownloaded) {
+            if (state.emailTrackingEnabled && !state.aiModelDownloaded) {
                 add(
                     featureCandidate(
                         id = "ai_lazy_sync",
                         notificationId = 3105,
                         title = "Try AI Lazy Sync",
-                        text = "Download the local AI model to scan older messages for missed expenses.",
+                        text = "Download the local AI model to scan older bank emails for missed expenses.",
                         targetArea = "settings_ai_lazy_sync"
                     )
                 )

@@ -9,7 +9,6 @@ class EmailSyncTest {
     private val day = 24 * 60 * 60 * 1000L
 
     private fun state(startedAt: Long, checkedAt: Long) = EmailSourceState(
-        source = TransactionSource.EMAIL,
         label = "Expense",
         startedAt = startedAt,
         lastCheckedAt = checkedAt
@@ -17,20 +16,33 @@ class EmailSyncTest {
 
     @Test
     fun `each check overlaps the last one by a day`() {
-        assertEquals(9 * day, TransactionSourceStore.fetchSince(state(day, 10 * day)))
+        assertEquals(9 * day, EmailSource.fetchSince(state(day, 10 * day)))
     }
 
     @Test
-    fun `nothing from before the switch to email is fetched`() {
-        assertEquals(10 * day, TransactionSourceStore.fetchSince(state(10 * day, 0)))
-        assertEquals(10 * day, TransactionSourceStore.fetchSince(state(10 * day, 10 * day + 5)))
+    fun `nothing from before tracking started is fetched`() {
+        assertEquals(10 * day, EmailSource.fetchSince(state(10 * day, 0)))
+        assertEquals(10 * day, EmailSource.fetchSince(state(10 * day, 10 * day + 5)))
     }
 
     @Test
-    fun `an unknown source falls back to sms`() {
-        assertEquals(TransactionSource.SMS, TransactionSource.fromId(null))
-        assertEquals(TransactionSource.SMS, TransactionSource.fromId("carrier pigeon"))
-        assertEquals(TransactionSource.EMAIL, TransactionSource.fromId("email"))
+    fun `tracking is on only with a label`() {
+        assertEquals(false, EmailSourceState().isOn)
+        assertEquals(true, state(0, 0).isOn)
+    }
+
+    @Test
+    fun `the model's answer gives direction and category only`() {
+        assertEquals(
+            LazySyncManager.Answer(isDebit = true, category = "Dining"),
+            LazySyncManager.parseAnswer("TYPE: DEBIT, CATEGORY: dining")
+        )
+        assertEquals(
+            LazySyncManager.Answer(isDebit = false, category = "Other"),
+            LazySyncManager.parseAnswer("TYPE: CREDIT\nCATEGORY: Aliens")
+        )
+        assertEquals(null, LazySyncManager.parseAnswer("INVALID (not a DEBIT)"))
+        assertEquals(null, LazySyncManager.parseAnswer("I'm not sure"))
     }
 
     @Test

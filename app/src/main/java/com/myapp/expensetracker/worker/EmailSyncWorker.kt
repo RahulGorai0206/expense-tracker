@@ -11,7 +11,7 @@ import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.myapp.expensetracker.EmailSync
-import com.myapp.expensetracker.TransactionSourceStore
+import com.myapp.expensetracker.EmailSource
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 import java.util.concurrent.TimeUnit
@@ -37,9 +37,9 @@ class EmailSyncWorker(
             .setRequiredNetworkType(NetworkType.CONNECTED)
             .build()
 
-        /** Does nothing in SMS mode. Safe to call on every launch. */
+        /** Does nothing until a label is chosen. Safe to call on every launch. */
         fun ensureScheduled(context: Context) {
-            if (!TransactionSourceStore.isEmail(context)) return
+            if (!EmailSource.current(context).isOn) return
             WorkManager.getInstance(context.applicationContext).enqueueUniquePeriodicWork(
                 PERIODIC,
                 ExistingPeriodicWorkPolicy.KEEP,

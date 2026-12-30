@@ -78,7 +78,7 @@ private enum class LedgerTabs(val label: String, val addLabel: String) {
  *
  * These three are grouped because of where their data comes from, not because
  * they are about people — Home, History and Analytics are all views of the
- * automatic SMS stream, while everything here is typed in by the user. Splits
+ * automatic email stream, while everything here is typed in by the user. Splits
  * have never been linked to detected transactions, so they belong on this side
  * of that line too.
  */

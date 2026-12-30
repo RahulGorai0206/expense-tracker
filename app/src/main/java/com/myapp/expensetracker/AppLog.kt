@@ -3,7 +3,7 @@ package com.myapp.expensetracker
 import android.util.Log
 
 /**
- * Logging for messages that would otherwise put user content — bank SMS text,
+ * Logging for messages that would otherwise put user content — bank message text,
  * locations, credentials — into logcat.
  *
  * Logcat is readable by anyone with ADB access and is bundled verbatim into

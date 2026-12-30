@@ -1,16 +1,13 @@
 package com.myapp.expensetracker.worker
 
-import android.Manifest
 import android.app.NotificationChannel
 import android.app.NotificationManager
 import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
-import android.content.pm.PackageManager
 import android.content.pm.ServiceInfo
 import android.os.Build
 import androidx.core.app.NotificationCompat
-import androidx.core.content.ContextCompat
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
@@ -21,7 +18,6 @@ import androidx.work.workDataOf
 import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.MainActivity
 import com.myapp.expensetracker.R
-import com.myapp.expensetracker.TransactionSourceStore
 
 class LazySyncWorker(
     context: Context,
@@ -32,22 +28,12 @@ class LazySyncWorker(
         val startDate = inputData.getLong(KEY_START_DATE, -1L)
         val endDate = inputData.getLong(KEY_END_DATE, -1L)
         if (startDate <= 0L || endDate <= 0L) return Result.failure()
-        // It reads SMS, which is off while transactions come from email.
-        if (TransactionSourceStore.isEmail(applicationContext)) return Result.failure()
-
         createNotificationChannel()
-        if (ContextCompat.checkSelfPermission(applicationContext, Manifest.permission.READ_SMS)
-            != PackageManager.PERMISSION_GRANTED
-        ) {
-            setForeground(createForegroundInfo("SMS permission is required", 0, 0, 0, done = true))
-            return Result.failure()
-        }
-
         setForeground(createForegroundInfo("Starting Lazy Sync...", 0, 0, 0))
 
         val manager = LazySyncManager(applicationContext)
         var lastProgress = LazySyncManager.SyncProgress("Starting Lazy Sync...")
-        val success = manager.syncMessagesInBackground(startDate, endDate) { progress ->
+        val success = manager.syncEmails(startDate, endDate) { progress ->
             lastProgress = progress
             setProgress(
                 workDataOf(
@@ -69,7 +55,8 @@ class LazySyncWorker(
 
         setForeground(
             createForegroundInfo(
-                message = if (success) lastProgress.message else "Lazy Sync failed",
+                // On failure this is the reason.
+                message = lastProgress.message,
                 current = lastProgress.current,
                 total = lastProgress.total,
                 added = lastProgress.added,
@@ -140,7 +127,7 @@ class LazySyncWorker(
             "Lazy Sync Progress",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Shows progress while AI scans historical SMS messages"
+            description = "Shows progress while AI scans older bank emails"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

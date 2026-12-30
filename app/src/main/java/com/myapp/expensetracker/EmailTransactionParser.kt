@@ -6,8 +6,8 @@ import kotlin.math.roundToLong
  * Reads a bank's transaction email. Pure text in, result out, so every rule can
  * be unit tested against sample emails.
  *
- * Emails need different handling from SMS: footers full of words like "OTP" and
- * "credit card", lines wrapped mid-sentence, and details laid out as tables.
+ * What makes them awkward: footers full of words like "OTP" and "credit card",
+ * lines wrapped mid-sentence, and details laid out as tables.
  */
 object EmailTransactionParser {
 
@@ -25,7 +25,13 @@ object EmailTransactionParser {
         data class Ignored(val reason: String) : Result
 
         /** Looks like a transaction but something needed is missing. */
-        data class Unreadable(val reason: String) : Result
+        data class Unreadable(
+            val reason: String,
+            /** The amount alone, unsigned, when only its direction is unclear. */
+            val amount: Double? = null,
+            val merchant: String? = null,
+            val text: String = ""
+        ) : Result
     }
 
     private enum class Direction { DEBIT, CREDIT }
@@ -80,7 +86,12 @@ object EmailTransactionParser {
         // usually balances, fees or offers.
         val match = amounts.firstNotNullOfOrNull { found ->
             directionFor(flat, found.range, rules)?.let { found to it }
-        } ?: return Result.Unreadable("Couldn't tell if money went in or out")
+        } ?: return Result.Unreadable(
+            reason = "Couldn't tell if money went in or out",
+            amount = amounts.first().value,
+            merchant = findMerchant(lines, flat, rules),
+            text = flat.take(MAX_TEXT)
+        )
 
         val (found, direction) = match
         return Result.Parsed(
@@ -108,7 +119,7 @@ object EmailTransactionParser {
         val searchable = text.replace('\n', ' ')
         val cut = rules.footerMarkers
             .mapNotNull { marker ->
-                TransactionExtractor.keywordRegex(marker).findAll(searchable)
+                TransactionText.keywordRegex(marker).findAll(searchable)
                     .map { it.range.first }
                     .firstOrNull { at ->
                         rules.amountPatterns.any { it.containsMatchIn(searchable.substring(0, at)) }
@@ -139,7 +150,7 @@ object EmailTransactionParser {
     private fun directionFor(text: String, amount: IntRange, rules: EmailRules): Direction? {
         fun nearest(phrases: List<Pair<String, Direction>>): Direction? = phrases
             .flatMap { (phrase, direction) ->
-                TransactionExtractor.keywordRegex(phrase).findAll(text).map { hit ->
+                TransactionText.keywordRegex(phrase).findAll(text).map { hit ->
                     val gap = if (hit.range.first > amount.last) {
                         hit.range.first - amount.last
                     } else {
@@ -190,5 +201,5 @@ object EmailTransactionParser {
     }
 
     private fun String.isIn(text: String): Boolean =
-        TransactionExtractor.keywordRegex(this).containsMatchIn(text)
+        TransactionText.keywordRegex(this).containsMatchIn(text)
 }

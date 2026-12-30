@@ -46,7 +46,6 @@ import com.myapp.expensetracker.BackupResult
 import com.myapp.expensetracker.GoogleSheetsLogger
 import com.myapp.expensetracker.MonthlyBudget
 import com.myapp.expensetracker.R
-import com.myapp.expensetracker.SmsMonitorService
 import com.myapp.expensetracker.ui.components.BackupProgressDialog
 import com.myapp.expensetracker.ui.components.SetupCelebration
 import com.myapp.expensetracker.ui.components.rememberBackupController
@@ -58,7 +57,6 @@ import com.myapp.expensetracker.AppUserStore
 import org.koin.compose.koinInject
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
@@ -123,14 +121,6 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
 
         sharedPrefs.edit().putBoolean("is_setup_complete", true).apply()
         GoogleSheetsLogger.init(context)
-
-        if (ContextCompat.checkSelfPermission(
-                context,
-                Manifest.permission.READ_SMS
-            ) == PackageManager.PERMISSION_GRANTED
-        ) {
-            SmsMonitorService.start(context)
-        }
     }
 
     val backupController = rememberBackupController(scope) { result ->
@@ -166,28 +156,16 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
     val totalSteps = SetupStep.COUNT
 
     // Permission States
-    var hasSmsPermission by remember { mutableStateOf(false) }
-    var hasNotificationAccess by remember { mutableStateOf(false) }
     var hasLocationPermission by remember { mutableStateOf(false) }
     var hasNotificationPermission by remember { mutableStateOf(false) }
     var isIgnoringBatteryOptimizations by remember { mutableStateOf(false) }
 
     // Attempted States
-    var attemptedSms by remember { mutableStateOf(false) }
-    var attemptedNotifAccess by remember { mutableStateOf(false) }
     var attemptedLocation by remember { mutableStateOf(false) }
     var attemptedNotification by remember { mutableStateOf(false) }
     var attemptedBackground by remember { mutableStateOf(false) }
 
     fun checkPermissions() {
-        hasSmsPermission = ContextCompat.checkSelfPermission(
-            context,
-            Manifest.permission.READ_SMS
-        ) == PackageManager.PERMISSION_GRANTED
-
-        hasNotificationAccess = NotificationManagerCompat.getEnabledListenerPackages(context)
-            .contains(context.packageName)
-
         hasLocationPermission = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
@@ -223,10 +201,6 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
     }
-
-    val smsPermissionLauncher = rememberLauncherForActivityResult(
-        ActivityResultContracts.RequestMultiplePermissions()
-    ) { _ -> checkPermissions() }
 
     val locationPermissionLauncher = rememberLauncherForActivityResult(
         ActivityResultContracts.RequestMultiplePermissions()
@@ -275,43 +249,6 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
                         }
                     )
                     SetupStep.PRIVACY -> PrivacyStep()
-                    SetupStep.SMS -> PermissionStep(
-                        icon = Icons.Default.Sms,
-                        title = stringResource(R.string.setup_sms_title),
-                        description = stringResource(R.string.setup_sms_description),
-                        reasoning = stringResource(R.string.setup_sms_reasoning),
-                        buttonText = if (hasSmsPermission) stringResource(R.string.setup_permission_granted) else if (attemptedSms) stringResource(
-                            R.string.setup_permission_not_granted
-                        ) else stringResource(R.string.setup_grant),
-                        isGranted = hasSmsPermission,
-                        attempted = attemptedSms,
-                        onButtonClick = {
-                            attemptedSms = true
-                            smsPermissionLauncher.launch(
-                                arrayOf(
-                                    Manifest.permission.READ_SMS,
-                                    Manifest.permission.RECEIVE_SMS
-                                )
-                            )
-                        }
-                    )
-                    SetupStep.NOTIFICATION_ACCESS -> PermissionStep(
-                        icon = Icons.Default.MarkChatUnread,
-                        title = stringResource(R.string.setup_notification_access_title),
-                        description = stringResource(R.string.setup_notification_access_description),
-                        reasoning = stringResource(R.string.setup_notification_access_reasoning),
-                        buttonText = if (hasNotificationAccess) stringResource(R.string.setup_permission_granted) else if (attemptedNotifAccess) stringResource(
-                            R.string.setup_permission_not_granted
-                        ) else stringResource(R.string.setup_grant),
-                        isGranted = hasNotificationAccess,
-                        attempted = attemptedNotifAccess,
-                        onButtonClick = {
-                            attemptedNotifAccess = true
-                            val intent = Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)
-                            context.startActivity(intent)
-                        }
-                    )
-
                     SetupStep.LOCATION -> PermissionStep(
                         icon = Icons.Default.LocationOn,
                         title = stringResource(R.string.setup_location_title),
@@ -528,14 +465,6 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
                                             // Ensure current setup settings are also backed up
                                             GoogleSheetsLogger.backupSettings(context)
                                             isRestoring = false
-                                            
-                                            if (ContextCompat.checkSelfPermission(
-                                                    context,
-                                                    Manifest.permission.READ_SMS
-                                                ) == PackageManager.PERMISSION_GRANTED
-                                            ) {
-                                                SmsMonitorService.start(context)
-                                            }
                                             onSetupComplete()
                                         } else {
                                             isTestingConnection = false
@@ -568,13 +497,6 @@ fun SetupScreen(onSetupComplete: () -> Unit) {
                                         remove("api_key")
                                         putBoolean("is_setup_complete", true)
                                         apply()
-                                    }
-                                    if (ContextCompat.checkSelfPermission(
-                                            context,
-                                            Manifest.permission.READ_SMS
-                                        ) == PackageManager.PERMISSION_GRANTED
-                                    ) {
-                                        SmsMonitorService.start(context)
                                     }
                                     onSetupComplete()
                                 }
@@ -1048,15 +970,13 @@ private object SetupStep {
     const val WELCOME = 0
     const val NAME = 1
     const val PRIVACY = 2
-    const val SMS = 3
-    const val NOTIFICATION_ACCESS = 4
-    const val LOCATION = 5
-    const val NOTIFICATIONS = 6
-    const val BACKGROUND = 7
-    const val BUDGET = 8
-    const val IMPORT = 9
-    const val CLOUD = 10
-    const val COUNT = 11
+    const val LOCATION = 3
+    const val NOTIFICATIONS = 4
+    const val BACKGROUND = 5
+    const val BUDGET = 6
+    const val IMPORT = 7
+    const val CLOUD = 8
+    const val COUNT = 9
 }
 
 @Composable
@@ -1156,9 +1076,9 @@ fun FeaturesStep() {
         Spacer(modifier = Modifier.height(32.dp))
         
         FeatureItem(
-            icon = Icons.Default.Sms,
-            title = stringResource(R.string.setup_feature_sms_title),
-            description = stringResource(R.string.setup_feature_sms_desc)
+            icon = Icons.Default.Email,
+            title = stringResource(R.string.setup_feature_email_title),
+            description = stringResource(R.string.setup_feature_email_desc)
         )
         Spacer(modifier = Modifier.height(24.dp))
         FeatureItem(

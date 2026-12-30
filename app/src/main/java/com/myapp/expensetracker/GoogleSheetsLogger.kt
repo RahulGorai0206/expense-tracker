@@ -21,7 +21,7 @@ object GoogleSheetsLogger {
     private var apiKey: String? = null
     private val scope = CoroutineScope(Dispatchers.IO + SupervisorJob())
 
-    // BODY logs the full form-encoded request — SMS text, GPS, api_key — and on
+    // BODY logs the full form-encoded request — message text, GPS, api_key — and on
     // a cloud restore the entire transaction history comes back in the response.
     // Debug builds only; release must emit nothing so bug reports stay shareable.
     private val logging = HttpLoggingInterceptor().apply {
@@ -299,37 +299,6 @@ object GoogleSheetsLogger {
             e.printStackTrace()
             "Connection error: ${e.localizedMessage}"
         }
-    }
-
-    /**
-     * The sheet may store debits as positive numbers; the app's internal
-     * convention is that spending is negative.
-     */
-    private fun RemoteTransaction.toTransaction(): Transaction {
-        val remoteAmount = amount ?: 0.0
-        val remoteType = type ?: "automated"
-        // Email rows always carry a sign, and a credit's text may not say
-        // "credited" ("You have received Rs 120").
-        val isDebit = remoteType.lowercase() !in setOf("credit", "email") &&
-                !(body?.lowercase()?.contains("credited") ?: false)
-        val normalizedAmount = if (isDebit && remoteAmount > 0) -remoteAmount else remoteAmount
-        val safeBody = body.orEmpty()
-
-        return Transaction(
-            remoteId = id,
-            sender = sender.orEmpty(),
-            amount = normalizedAmount,
-            date = date ?: System.currentTimeMillis(),
-            body = safeBody,
-            bodyHash = safeBody.hashCode(),
-            category = category ?: "Other",
-            tag = tag.orEmpty(),
-            status = status ?: "Cleared",
-            type = remoteType,
-            latitude = latitude,
-            longitude = longitude,
-            syncStatus = "synced"
-        )
     }
 
     fun logAsync(context: Context, transaction: Transaction, localId: Long) {

@@ -17,14 +17,14 @@ object EmailSync {
 
     suspend fun run(context: Context) = lock.withLock {
         val appContext = context.applicationContext
-        val state = TransactionSourceStore.current(appContext)
-        if (state.source != TransactionSource.EMAIL || state.label.isBlank()) return@withLock
+        val state = EmailSource.current(appContext)
+        if (!state.isOn) return@withLock
 
         val checkStartedAt = System.currentTimeMillis()
         try {
             val found = fetchAll(appContext, state)
             if (!stillCurrent(appContext, state)) return@withLock
-            TransactionSourceStore.recordSuccess(appContext, checkStartedAt, found)
+            EmailSource.recordSuccess(appContext, checkStartedAt, found)
             AppDatabase.getDatabase(appContext).processedEmailDao()
                 .deleteOlderThan(checkStartedAt - KEEP_PROCESSED_MS)
         } catch (e: CancellationException) {
@@ -32,7 +32,7 @@ object EmailSync {
         } catch (e: Exception) {
             Log.e(TAG, "Email check failed: ${e.javaClass.simpleName}")
             if (stillCurrent(appContext, state)) {
-                TransactionSourceStore.recordFailure(
+                EmailSource.recordFailure(
                     appContext,
                     (e as? GmailException)?.message ?: "Unexpected error: ${e.javaClass.simpleName}"
                 )
@@ -40,19 +40,16 @@ object EmailSync {
         }
     }
 
-    /** False once the user has switched source or label during a check. */
+    /** False once the user has changed or turned off the label during a check. */
     private fun stillCurrent(context: Context, state: EmailSourceState): Boolean {
-        val now = TransactionSourceStore.current(context)
-        return now.source == state.source && now.label == state.label &&
-                now.startedAt == state.startedAt
+        val now = EmailSource.current(context)
+        return now.label == state.label && now.startedAt == state.startedAt
     }
 
     private suspend fun fetchAll(context: Context, state: EmailSourceState): Int {
         val rules = ExtractionRulesRepository.current()
-        val emailRules = rules.email
-            ?: throw GmailException("The detection rules don't cover emails. Update them in Settings.")
 
-        val since = TransactionSourceStore.fetchSince(state)
+        val since = EmailSource.fetchSince(state)
         var offset = 0
         var found = 0
         while (true) {
@@ -60,7 +57,7 @@ object EmailSync {
             val messages = page.messages.orEmpty().filterNotNull()
             for (message in messages) {
                 if (!stillCurrent(context, state)) return found
-                if (process(context, message, rules, emailRules, state.startedAt)) found++
+                if (process(context, message, rules, state.startedAt)) found++
             }
             if (page.has_more != true || messages.isEmpty()) return found
             offset += messages.size
@@ -72,7 +69,6 @@ object EmailSync {
         context: Context,
         message: GmailMessage,
         rules: ExtractionRules,
-        emailRules: EmailRules,
         startedAt: Long
     ): Boolean {
         val id = message.id ?: return false
@@ -86,7 +82,7 @@ object EmailSync {
         val result = EmailTransactionParser.parse(
             subject = message.subject.orEmpty(),
             body = message.body.orEmpty(),
-            rules = emailRules,
+            rules = rules.email,
             ignoreCardBills = prefs.getBoolean("ignore_cc_bills", false),
             cardBillPhrases = rules.creditCardBillPhrases
         )
@@ -118,7 +114,7 @@ object EmailSync {
                 }
 
                 val sender = result.merchant ?: senderName
-                return TransactionApproval.requestEmailApproval(
+                return TransactionApproval.requestApproval(
                     context,
                     Transaction(
                         sender = sender,
@@ -130,7 +126,7 @@ object EmailSync {
                         bodyHash = id.hashCode(),
                         // Merchant only. A whole email mentions enough things
                         // ("mobile banking", "business") to match any category.
-                        category = TransactionExtractor().categorize(sender.lowercase()),
+                        category = TransactionText.categorize(sender),
                         type = "email"
                     ),
                     ProcessedEmail(

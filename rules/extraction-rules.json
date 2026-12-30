@@ -1,79 +1,8 @@
 {
-  "schemaVersion": 1,
-  "version": 4,
-  "releasedAt": "2026-12-28",
-  "notes": "v4: added the separate 'email' section used when transactions come from Gmail instead of SMS; nothing about SMS detection changed. v3: added weakDirectionKeywords, the markers that prove a transaction without saying which way money moved. They stay listed under spend/receive so this file keeps working unchanged on older apps; apps that understand the field let 'credited' outrank a bare 'Txn ID', which was booking Airtel Payments Bank style credit alerts as debits. v2: added Dr./Cr. debit-credit markers used by Canara Bank style alerts; excluded YES Bank 'require consent' disbursement promos. Keyword matching is whole-word from app 2.2.1 onward.",
-  "spendKeywords": [
-    "debited",
-    "spent",
-    "paid",
-    "transferred",
-    "payment",
-    "sent",
-    "withdrawal",
-    "purchased",
-    "txn",
-    "using",
-    "done",
-    "deducted",
-    "dr."
-  ],
-  "receiveKeywords": [
-    "credited",
-    "received",
-    "deposited",
-    "added",
-    "refunded",
-    "cashback",
-    "cr."
-  ],
-  "weakDirectionKeywords": [
-    "txn",
-    "payment",
-    "transferred",
-    "sent",
-    "using",
-    "done",
-    "added"
-  ],
-  "otpPhrases": [
-    "otp",
-    "verification code",
-    "is your code"
-  ],
-  "nonTransactionalPhrases": [
-    "welcome to",
-    "txn. limit",
-    "txn limit",
-    "transaction limit",
-    "limit can be enhanced",
-    "limit will be upgraded",
-    "limit has been",
-    "activate your",
-    "register for",
-    "apply now",
-    "reward points",
-    "loyalty points",
-    "emi available",
-    "pre-approved",
-    "pre approved",
-    "upgrade your",
-    "exclusive offer",
-    "kyc",
-    "pan card",
-    "aadhaar",
-    "download the app",
-    "install the app",
-    "require consent",
-    "requires consent",
-    "continue disbursement"
-  ],
-  "txnDisqualifiers": [
-    "limit",
-    "alert",
-    "password",
-    "pin"
-  ],
+  "schemaVersion": 2,
+  "version": 5,
+  "releasedAt": "2026-12-30",
+  "notes": "Transactions are read from bank emails only. Removed every SMS rule and moved to format 2, so app versions that still read SMS keep the rules they have instead of loading this file.",
   "creditCardBillPhrases": [
     "total amount due",
     "minimum amount due",
@@ -84,11 +13,6 @@
     "bill is generated",
     "card bill"
   ],
-  "amountPatterns": [
-    "(?:Rs\\.?|INR|₹)\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)",
-    "debited\\s+by\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)"
-  ],
-  "balanceLookback": 15,
   "categories": {
     "Dining": [
       "Starbucks",

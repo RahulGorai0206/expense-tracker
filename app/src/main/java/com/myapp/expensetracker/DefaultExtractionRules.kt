@@ -13,17 +13,16 @@ object DefaultExtractionRules {
     val rules = ExtractionRules(
         version = 0,
         releasedAt = "built-in",
-        spendKeywords = listOf("debited", "spent", "paid", "withdrawn", "deducted"),
-        receiveKeywords = listOf("credited", "received", "refunded"),
-        weakDirectionKeywords = emptyList(),
-        otpPhrases = listOf("otp", "verification code", "is your code"),
-        nonTransactionalPhrases = emptyList(),
-        txnDisqualifiers = listOf("limit", "alert", "password", "pin"),
         creditCardBillPhrases = listOf("total amount due", "minimum amount due"),
-        amountPatterns = listOf(
-            Regex("""(?:Rs\.?|INR|₹)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
-        ),
-        balanceLookback = 15,
-        categories = emptyMap()
+        categories = emptyMap(),
+        email = EmailRules(
+            ignoredSubjectPhrases = listOf("otp", "statement"),
+            debitPhrases = listOf("debited", "spent", "withdrawn", "deducted"),
+            creditPhrases = listOf("credited", "received", "refunded"),
+            amountPatterns = listOf(
+                Regex("""(?:Rs\.?|INR|₹)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
+            ),
+            nonAmountWords = listOf("bal", "balance", "limit")
+        )
     )
 }

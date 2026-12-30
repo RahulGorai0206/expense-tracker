@@ -91,6 +91,8 @@ object GmailClient {
         error.contains("permission", ignoreCase = true) ||
                 error.contains("authorization", ignoreCase = true) ->
             "Your script doesn't have Gmail access yet. Run authorizeGmail in the script editor, then redeploy it."
+        error.startsWith("Too many emails") ->
+            "Too many emails to read at once. For Lazy Sync, choose a more recent start date."
         else -> error
     }
 }

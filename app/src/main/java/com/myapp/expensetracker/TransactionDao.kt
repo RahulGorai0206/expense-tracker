@@ -22,7 +22,7 @@ interface TransactionDao {
     suspend fun getAllTransactionsList(): List<Transaction>
 
     /**
-     * Both arms are time-bounded on purpose. Bank SMS for repeat payments are
+     * Both arms are time-bounded on purpose. Bank alerts for repeat payments are
      * frequently byte-identical (same amount, same merchant, no reference in the
      * visible body), so an unbounded bodyHash match would silently swallow next
      * month's rent or the second metro top-up of the day.
@@ -46,6 +46,16 @@ interface TransactionDao {
         windowMs: Long
     ): Transaction?
 
+
+    /**
+     * Payments older app versions recorded from SMS, deleted ones included. The
+     * bank's email about the same payment can arrive minutes apart from its SMS.
+     */
+    @Query(
+        "SELECT COUNT(id) FROM transactions WHERE type IN ('automated', 'AI') " +
+                "AND ABS(amount - :amount) < 0.001 AND ABS(date - :date) < :windowMs"
+    )
+    suspend fun countSmsMatches(date: Long, amount: Double, windowMs: Long): Int
 
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getTransactionSync(id: Int): Transaction?

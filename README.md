@@ -6,13 +6,12 @@
 
 <p align="center">
   <b>AI-Powered Automatic Expense Tracking for Android</b><br/>
-  <i>SMS-based transaction detection with ML Kit, real-time notifications, analytics dashboard, geo-tagged spending, and cloud sync to Google Sheets</i>
+  <i>Reads transactions from your bank emails, with accept/deny notifications, analytics, bill splitting and cloud sync to Google Sheets</i>
 </p>
 
 <p align="center">
   <img src="https://img.shields.io/badge/Kotlin-2.3.20-7F52FF?logo=kotlin&logoColor=white" alt="Kotlin"/>
   <img src="https://img.shields.io/badge/Jetpack%20Compose-Material%203-4285F4?logo=jetpackcompose&logoColor=white" alt="Compose"/>
-  <img src="https://img.shields.io/badge/ML%20Kit-Entity%20Extraction-34A853?logo=google&logoColor=white" alt="ML Kit"/>
   <img src="https://img.shields.io/badge/Room-2.8.4%20(schema%20v14)-orange?logo=android" alt="Room"/>
   <img src="https://img.shields.io/badge/Min%20SDK-31-green?logo=android" alt="Min SDK"/>
   <img src="https://img.shields.io/badge/Target%20SDK-36-blue?logo=android" alt="Target SDK"/>
@@ -26,14 +25,10 @@
 - [Key Features](#key-features)
 - [Architecture](#architecture)
   - [High-Level Architecture](#high-level-architecture)
-  - [Data Flow — SMS to Cloud](#data-flow--sms-to-cloud)
+  - [Data Flow — Email to Cloud](#data-flow--email-to-cloud)
   - [Notification & User Decision Flow](#notification--user-decision-flow)
   - [Directory Structure](#directory-structure)
 - [Screens & Navigation](#screens--navigation)
-- [Transaction Extraction Pipeline](#transaction-extraction-pipeline)
-  - [ML Kit Entity Extraction](#ml-kit-entity-extraction)
-  - [Regex Fallback](#regex-fallback)
-  - [Category Classification](#category-classification)
 - [Splitting Expenses](#splitting-expenses)
 - [Backup & Restore](#backup--restore)
 - [Remote-Updatable Filters](#remote-updatable-filters)
@@ -57,7 +52,10 @@
 
 ## Overview
 
-**Expense Tracker** is a native Android application that **automatically detects financial transactions from incoming SMS messages** using Google ML Kit's Entity Extraction API. When a bank SMS arrives, the app extracts the amount, determines if it's a debit or credit, classifies it into a spending category, captures the user's GPS location, and presents an actionable notification — all in real-time, without any manual input.
+**Expense Tracker** is a native Android application that **finds transactions in your bank's emails**.
+Your own Google Apps Script reads the Gmail label you choose, and the app picks out the amount,
+direction, merchant and category on your phone. Each new transaction arrives as a notification to
+accept or deny. See [the setup guide](docs/email-source.md).
 
 Transactions are persisted locally in a Room database and optionally synced to **Google Sheets** via
 Apps Script for cloud backup, cross-device access, and spreadsheet-based analytics.
@@ -72,20 +70,17 @@ dark/light theme system.
 
 | Feature                           | Description                                                                                                                                                                                       |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| 📱 **Automatic SMS Detection**    | BroadcastReceiver intercepts incoming SMS and extracts transactions in real-time                                                                                                                  |
-| 💬 **RCS Bank Intercept**         | NotificationListenerService captures modern RCS bank transactions directly from system notifications                                                                                              |
-| 🤖 **ML Kit Extraction**          | Google ML Kit Entity Extraction identifies monetary amounts; regex fallback                                                                                                                       |
+| 📧 **Automatic Email Tracking**   | Reads new bank emails under a Gmail label you choose, about every 30 minutes, through your own Apps Script ([setup](docs/email-source.md)) |
 | 📊 **Advanced Analytics**         | Dedicated Analytics dashboard featuring 6-month bar charts, category breakdown donut charts, and dynamic daily average calculations across custom time ranges                                     |
 | 📅 **Historical Budgets**         | Persistent monthly budget history stored in Room DB, with an interactive bottom sheet for editing and reactive UI progress indicators                                                             |
-| 🧠 **AI Smart Sync (Lazy Sync)**  | On-device AI (Gemma 2B) scans historical SMS for missed transactions. Features advanced hallucination safeguards, OTP filtering, and expedited WorkManager execution for instant startup          |
+| 🧠 **AI Smart Sync (Lazy Sync)**  | Scans older bank emails. On-device AI (Gemma 2B) settles direction and category when the rules can't; it never supplies an amount |
 | 🧩 **Glance App Widget**          | Material 3 widget with real-time updates; auto-refreshes whenever app is backgrounded or minimized; supports monthly budget logic                                                                 |
-| 🛡️ **Robust Deduplication**      | Hash-based matching with 60s time-windows prevents duplicates across multiple detection layers (SMS, RCS, ContentObserver)                                                                        |
-| 📧 **Email Source**               | Read transactions from a Gmail label instead of SMS, for banks that no longer text small payments. Runs through your own Apps Script every ~30 minutes ([setup](docs/email-source.md)) |
+| 🛡️ **Robust Deduplication**      | Gmail message ids, bank reference numbers and time windows stop a payment being recorded twice |
 | 💳 **Ignore CC Bills**            | Smart filter and settings toggle to automatically skip credit card statement and due-date alerts                                                                                                  |
-| 🏷️ **AI Chip Tags**              | Clear visual labeling (MANUAL, AUTOMATED, or AI) to identify the source of each transaction                                                                                                       |
-| 📍 **Geo-Tagged Transactions**    | Captures precise GPS coordinates at time of transaction using Fused Location Provider                                                                                                             |
+| 🏷️ **AI Chip Tags**              | Clear visual labeling (MANUAL, EMAIL, or AI; AUTOMATED marks older SMS entries) to identify the source of each transaction                                                                                                       |
+| 📍 **Location Tagging**           | Optionally save where you were when adding a transaction yourself |
 | 🔔 **30-Second Accept/Deny**      | Rich notification with Accept/Deny actions; auto-accepts on timeout                                                                                                                               |
-| ☁️ **Google Sheets Cloud Sync**   | Full CRUD sync via Google Apps Script with debit-normalization during restore and API key auth                                                                                                    |
+| ☁️ **Google Sheets Cloud Sync**   | Full CRUD sync via Google Apps Script with API key auth                                                                                                    |
 | 🛠️ **AI Model Management**       | Dedicated section to download, repair, or delete the 1.2GB Gemma model with real-time percentage-based progress tracking                                                                          |
 | 🌙 **Premium Theme System**       | Follow system theme or manually toggle Premium Dark Mode (deep blacks)                                                                                                                            |
 | 🔄 **Intelligent Navigation**     | Refined back-gesture logic: Detail → Previous Page, History/Settings → Home, Home → Exit                                                                                                          |
@@ -94,7 +89,7 @@ dark/light theme system.
 | 🔁 **Automatic Update Checker**   | Checks GitHub Releases daily at 6 PM IST; detects new tags *and* same-tag re-releases via commit-hash comparison; notifies user and surfaces a one-tap download link in Settings                  |
 | 👥 **Split Expenses**             | Shared events with members, even/amount/percentage splits, net balances, settlement suggestions and a shareable summary image                                                                        |
 | 💾 **Local Backup & Restore**     | Export transactions + splits, or everything including settings, to a single JSON file; import merges rather than overwrites                                                                        |
-| 🎛️ **Remote-Updatable Filters**   | SMS detection rules live in a versioned file fetched from this repo — filters improve without an app update ([docs](docs/updating-filters.md))                                                     |
+| 🎛️ **Remote-Updatable Filters**   | Email detection rules live in a versioned file fetched from this repo — filters improve without an app update ([docs](docs/updating-filters.md))                                                     |
 | 🔒 **App Lock**                   | Optional biometric / device-credential gate, with the branded launch screen doubling as the lock screen                                                                                            |
 | 🧾 **On-Device Crash Reports**    | Crashes are logged locally and viewable in Settings — nothing is uploaded, in line with the zero-server policy                                                                                     |
 | 🏷️ **Tags**                       | Free-form tags on transactions, with tag-based analytics breakdowns                                                                                                                               |
@@ -110,10 +105,8 @@ dark/light theme system.
 ```mermaid
 graph TB
     subgraph Android Device
-        SMS["📱 SMS Inbox<br/>(Incoming Messages)"]
-        RCV["SmsReceiver<br/>(BroadcastReceiver)"]
-        EXT["TransactionExtractor<br/>(ML Kit + Regex + CC Filter)"]
-        LOC["Fused Location<br/>Provider"]
+        WORK["EmailSyncWorker<br/>(every ~30 min)"]
+        EXT["EmailTransactionParser<br/>(Remote-updatable rules)"]
         NOTIF["Notification System<br/>(Accept / Deny / Timeout)"]
         NRCV["NotificationReceiver<br/>(BroadcastReceiver)"]
     end
@@ -142,13 +135,13 @@ graph TB
         API["GoogleSheetsApi<br/>(HTTP Interface)"]
         SCRIPT["Google Apps Script<br/>(Web App)"]
         SHEET["Google Sheets<br/>(Spreadsheet)"]
+        GMAIL["Gmail label"]
     end
 
-    SMS -->|SMS_RECEIVED| RCV
-    RCV --> EXT
-    RCV --> LOC
-    EXT -->|Transaction| RCV
-    RCV --> NOTIF
+    GMAIL -->|Labelled mail| SCRIPT
+    SCRIPT -->|New emails| WORK
+    WORK --> EXT
+    EXT -->|Transaction| NOTIF
     NOTIF -->|User Action| NRCV
     NRCV --> DB
     NRCV --> LOGGER
@@ -172,104 +165,41 @@ graph TB
     SETTINGS --> PREFS
 ```
 
-### Data Flow — SMS to Cloud
+### Data Flow — Email to Cloud
 
 ```mermaid
 sequenceDiagram
-    actor User
-    participant SMS as Bank SMS
-    participant Receiver as SmsReceiver
-    participant MLKit as ML Kit<br/>Entity Extraction
-    participant Regex as Regex Fallback
-    participant GPS as Fused Location
-    participant Notif as Notification
-    participant NReceiver as NotificationReceiver
-    participant Room as Room DB
-    participant Logger as GoogleSheetsLogger
+    participant Worker as EmailSyncWorker
     participant Script as Apps Script
+    participant Gmail
+    participant Parser as EmailTransactionParser
+    participant Room as Room DB
+    participant Notif as Notification
     participant Sheet as Google Sheets
 
-    SMS->>Receiver: SMS_RECEIVED broadcast
-    Receiver->>Receiver: Combine multi-part SMS
-    Receiver->>Receiver: Filter OTPs & CC Bills
-
-    Receiver->>MLKit: Extract money entities
-    alt ML Kit finds amount
-        MLKit-->>Receiver: MoneyEntity (amount)
-    else No ML Kit result
-        Receiver->>Regex: Rs./INR/₹ pattern match
-        Regex-->>Receiver: Extracted amount
+    Worker->>Script: gmail_fetch(label, since)
+    Script->>Gmail: Read messages under the label
+    Script-->>Worker: New emails
+    loop Each email not handled before
+        Worker->>Parser: Subject and body
+        alt Transaction
+            Worker->>Room: Queue it and mark the email handled (one DB transaction)
+            Worker->>Notif: Accept / Deny (30s, then auto-accept)
+        else OTP, statement, offer, declined
+            Worker->>Room: Mark as ignored
+        else Unclear
+            Worker->>Room: List under "Emails we couldn't read"
+        end
     end
-
-    Receiver->>Receiver: Classify debit vs credit
-    Receiver->>Receiver: Auto-categorize (keyword match)
-    Receiver->>GPS: Request current location
-    GPS-->>Receiver: lat/lng coordinates
-
-    Receiver->>Notif: Show Accept/Deny notification
-    Notif->>Notif: Start 30s countdown timer
-
-    alt User taps "Accept" OR 30s timeout
-        Notif->>NReceiver: ACCEPT / TIMEOUT intent
-        NReceiver->>Room: Insert transaction (with bodyHash)
-        Room-->>NReceiver: Local ID
-        NReceiver->>Logger: logAsync(transaction)
-        Logger->>Script: HTTP POST (action=create)
-        Script->>Sheet: Append row
-        Script-->>Logger: Remote ID
-        Logger->>Room: Update syncStatus=synced + remoteId
-    else User taps "Deny"
-        Notif->>NReceiver: DENY intent
-        NReceiver->>Notif: Dismiss notification
-        Note over NReceiver: Transaction discarded
-    end
-```
-
-### Notification & User Decision Flow
-
-```mermaid
-stateDiagram-v2
-    [*] --> SMSReceived: Incoming SMS
-    SMSReceived --> OTPCheck: Parse message
-
-    OTPCheck --> Discarded: OTP / CC Bill (if enabled)
-    OTPCheck --> Extraction: Financial content detected
-
-    Extraction --> MLKitExtraction: ML Kit Entity Extraction
-    MLKitExtraction --> AmountFound: MoneyEntity detected
-    MLKitExtraction --> RegexFallback: No MoneyEntity
-    RegexFallback --> AmountFound: Regex match found
-    RegexFallback --> Discarded: No amount found
-
-    AmountFound --> CategoryCheck: Classify debit/credit
-    CategoryCheck --> Discarded: Track only debits ON + Credit SMS
-    CategoryCheck --> LocationCapture: Passes filter
-
-    LocationCapture --> NotificationShown: Show Accept/Deny notification
-
-    NotificationShown --> Accepted: User taps "Accept"
-    NotificationShown --> Denied: User taps "Deny"
-    NotificationShown --> AutoAccepted: 30-second timeout
-
-    Accepted --> SavedLocally: Insert to Room DB (v14)
-    AutoAccepted --> SavedLocally: Insert to Room DB (status=Auto-Cleared)
-
-    SavedLocally --> CloudSync: Background sync to Sheets
-    CloudSync --> Synced: Success → syncStatus=synced
-    CloudSync --> Failed: Error → syncStatus=failed
-    Failed --> RetryAvailable: Available for manual retry
-
-    Denied --> [*]: Transaction discarded
-    Discarded --> [*]
-    Synced --> [*]
-    RetryAvailable --> [*]
+    Notif->>Room: Accepted or timed out: save transaction
+    Room->>Sheet: Background sync via Apps Script
 ```
 
 ### Directory Structure
 
 ```
 ExpenseTracker/
-├── rules/extraction-rules.json          # Remote-updatable SMS filters  (see docs/)
+├── rules/extraction-rules.json          # Remote-updatable email filters (see docs/)
 ├── scripts/apps-script.gs               # Google Apps Script, fetched at runtime
 ├── docs/updating-filters.md             # How to change the filters
 ├── baselineprofile/                     # Startup profile generator + macrobenchmark
@@ -290,8 +220,7 @@ ExpenseTracker/
 │               ├── MonthlyBudget.kt         # Room @Entity (historical monthly budgets)
 │               ├── TransactionDao.kt        # Room @Dao (Duplicate checks, Analytics queries)
 │               ├── MonthlyBudgetDao.kt      # Room @Dao (Budget history management)
-│               ├── TransactionDedup.kt      # Hash-based cross-layer deduplication logic
-│               ├── AppDatabase.kt           # Room database singleton (version 11, schemas exported)
+│               ├── AppDatabase.kt           # Room database singleton (version 14, schemas exported)
                ├── PendingTransaction.kt    # Durable awaiting-approval queue + DAO
                ├── SplitModels.kt           # Split entities, modes, balances, settlements
                ├── SplitDao.kt / SplitRepository.kt / SplitCalculator.kt
@@ -302,15 +231,17 @@ ExpenseTracker/
                ├── CrashReporter.kt         # On-device crash log
                ├── AppLog.kt                # Sensitive logging, debug builds only
 │               │
-│               ├── ── SMS Processing & AI ──
-│               ├── SmsReceiver.kt           # BroadcastReceiver — SMS interception + notification
-│               ├── SmsMonitorService.kt     # Foreground Service — Keeps app alive for reliable intercepts, handles SMS watermark
-│               ├── BootReceiver.kt          # BroadcastReceiver — Auto-starts monitor after device reboot
-│               ├── LazySyncManager.kt       # AI-Powered historical SMS analysis (Gemma 2B) with hallucination checks
-│               ├── TransactionExtractor.kt  # ML Kit + Regex + CC Bill detection pipeline
+│               ├── ── Email Processing & AI ──
+│               ├── EmailSource.kt           # Chosen label, start time and last-check status
+│               ├── GmailClient.kt           # Reads mail through the user's Apps Script
+│               ├── EmailSync.kt             # Fetch, parse and queue new emails
+│               ├── EmailTransactionParser.kt # Amount, direction, merchant, reference
+│               ├── ProcessedEmail.kt        # Emails already handled + DAO
+│               ├── BootReceiver.kt          # BroadcastReceiver — Recovers unanswered transactions after a reboot
+│               ├── LazySyncManager.kt       # Scans older emails, with Gemma 2B for unclear ones
+│               ├── TransactionText.kt       # Keyword matching and categories
 │               ├── TransactionApproval.kt   # Shared approve/deny/timeout pipeline + recovery
                ├── NotificationReceiver.kt  # Handles Accept/Deny/Timeout notification actions
-│               ├── TransactionNotificationListener.kt # Intercepts RCS/Bank notifications natively
 │               │
 │               ├── ── Architecture Components ──
 │               ├── di/AppModule.kt          # Koin dependency injection module
@@ -318,6 +249,7 @@ ExpenseTracker/
 │               ├── worker/
 │               │   ├── SheetsSyncWorker.kt  # Background cloud sync
 │               │   ├── WidgetUpdateWorker.kt# Triggers homescreen widget refresh
+│               │   ├── EmailSyncWorker.kt   # Regular and on-demand email checks
 │               │   ├── LazySyncWorker.kt    # Expedited worker for Gemma 2B execution
 │               │   └── UpdateCheckWorker.kt # Daily 6 PM IST GitHub release checker
 │               │
@@ -339,7 +271,7 @@ ExpenseTracker/
 │                   │   ├── AnalyticsScreen.kt        # Advanced charting, category breakdown, 6-month trends
 │                   │   ├── TransactionDetailScreen.kt # Detail view + re-categorize + delete + share + map
 │                   │   ├── SettingsScreen.kt          # Budget, cloud sync, CC Bill toggle, data management
-│                   │   └── SetupScreen.kt             # 10-step onboarding wizard
+│                   │   └── SetupScreen.kt             # 9-step onboarding wizard
 │                   │
 │                   └── ── Components & Widgets ──
 │                       ├── components/
@@ -358,7 +290,7 @@ ExpenseTracker/
 ```mermaid
 graph LR
     subgraph Onboarding
-        SETUP["SetupScreen<br/>10-step wizard"]
+        SETUP["SetupScreen<br/>9-step wizard"]
     end
 
     subgraph Main Nav ["Main Navigation (Animated)"]
@@ -394,11 +326,11 @@ graph LR
 
 | Screen                      | Description                                                                                                                                                                                                                            |
 |-----------------------------|----------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
-| **SetupScreen**             | 10-step onboarding: welcome, privacy, permissions, budget, restore-from-backup, cloud sync                                                                                                                                                                   |
+| **SetupScreen**             | 9-step onboarding: welcome, privacy, permissions, budget, restore-from-backup, cloud sync                                                                                                                                                                   |
 | **HomeScreen**              | Premium gradient balance card, dynamic monthly budget tracker (Room-backed), recent activity feed, FAB for manual logging, cloud sync status indicator                                                                                 |
 | **TransactionScreen**       | Full transaction history grouped by date (Today, Yesterday, dated headers) with animated list items                                                                                                                                    |
 | **AnalyticsScreen**         | Advanced 6-month spending bar chart, category breakdown donut chart, and summary cards (total spent, daily average) dynamically calculated across "This Month", "3 Months", and "6 Months" filters.                                    |
-| **TransactionDetailScreen** | Detailed view with category icon, amount display, date, merchant source, original SMS body, GPS coordinates, Google Maps link, re-categorize, delete, and share actions (with selective content toggles)                               |
+| **TransactionDetailScreen** | Detailed view with category icon, amount display, date, merchant source, original message, GPS coordinates, Google Maps link, re-categorize, delete, and share actions (with selective content toggles)                               |
 | **SettingsScreen**          | AI & Intelligence (model management, lazy sync), Google Sheets cloud sync configuration (with embedded Apps Script code), appearance toggles, data management, **Updates section** (check now button, update status, one-tap download) |
 
 ---
@@ -421,7 +353,7 @@ data class Transaction(
     val category: String = "Other",
     val tag: String = "",
     val status: String = "Cleared",
-    val type: String = "automated",      // "automated" | "manual" | "AI"
+    val type: String = "automated",      // "email" | "manual" | "AI" | "automated" (old SMS)
     val latitude: Double? = null,
     val longitude: Double? = null
 )
@@ -431,7 +363,7 @@ data class Transaction(
 
 Holds a detected transaction between the notification appearing and the user accepting, denying or
 letting it time out. Persisting it means a reboot, force-stop or dropped alarm can't destroy a
-transaction whose SMS has already been consumed — anything abandoned is reconciled on next launch.
+transaction whose email has already been marked as handled — anything abandoned is reconciled on next launch.
 
 ```kotlin
 @Entity(tableName = "pending_transactions")
@@ -446,7 +378,8 @@ data class PendingTransaction(
     val category: String,
     val latitude: Double? = null,
     val longitude: Double? = null,
-    val createdAt: Long = System.currentTimeMillis()
+    val createdAt: Long = System.currentTimeMillis(),
+    val source: String = "automated"     // "email"; "automated" for old SMS rows
 )
 ```
 
@@ -522,7 +455,7 @@ home screen.
 
 ## Remote-Updatable Filters
 
-The SMS detection rules — keywords, exclusion phrases, amount regexes, categories — are **not
+The email detection rules — phrases, exclusions, amount regexes, categories — are **not
 compiled into the app**. They live in [`rules/extraction-rules.json`](rules/extraction-rules.json)
 and are fetched from this repo at runtime, so filters can be corrected without shipping an APK.
 
@@ -533,7 +466,7 @@ Kotlin string.
 Both are bundled into the APK as offline fallbacks and resolve **downloaded copy → bundled copy**,
 so a failed or rejected download never leaves the app worse than the build it shipped with.
 Downloads are validated before being saved: a file that fails to parse, omits a version, empties
-the keyword lists or contains an uncompilable regex is rejected outright.
+the phrase lists or contains an uncompilable regex is rejected outright.
 
 **→ [How to update the filters](docs/updating-filters.md)**
 
@@ -545,11 +478,11 @@ the keyword lists or contains an uncompilable regex is rejected outright.
   enabled, and then only to *your* spreadsheet.
 - **Zero servers.** There is no backend. Crash reports are written to a local file and shown in
   Settings — they are never uploaded.
-- **Email is opt-in and narrow.** In Email mode your own Apps Script reads only the
-  Gmail label you pick, and never changes or deletes mail.
+- **Email access is narrow.** Your own Apps Script reads only the Gmail label you pick, and never
+  changes or deletes mail. The app has no SMS or notification access.
 - **App lock.** Optional biometric or device-credential gate, re-armed whenever the app is
   backgrounded.
-- **No sensitive logging in release.** HTTP bodies, SMS text and credentials are logged only in
+- **No sensitive logging in release.** HTTP bodies, message text and credentials are logged only in
   debug builds.
 
 ---
@@ -567,19 +500,15 @@ on previous spending behavior, making budgeting interactive and intuitive.
 
 ## AI Smart Sync (Lazy Sync)
 
-The Lazy Sync feature uses the on-device **Gemma 2B** language model to scan historical SMS messages
-and recover missed transactions.
+Lazy Sync scans older bank emails, from before email tracking was turned on. Pick a date range in
+Settings → AI & Intelligence.
 
-Recent improvements include:
-
-1. **Hallucination Safeguards**: Deep checks that ensure the AI-extracted transaction amount
-   actually exists within the raw SMS body text in various format permutations, preventing the LLM
-   from inventing transactions.
-2. **OTP Filtering**: Refined prompt instructions strictly instruct the model to ignore OTPs, login
-   alerts, and non-financial updates.
-3. **Expedited Execution**: The `LazySyncWorker` is prioritized via WorkManager's `.setExpedited()`
-   policy, bypassing standard `JobScheduler` latency for instantaneous execution when triggered from
-   the Settings menu.
+- **Rules first.** The same rules as regular checks read each email. Amounts only ever come from them.
+- **AI for the gaps.** The on-device **Gemma 2B** model decides direction or category when the rules
+  can't tell.
+- **No repeats.** Anything already recorded is skipped, including payments older versions of the app
+  recorded from SMS and transactions you deleted.
+- Results are added directly, without a notification for each.
 
 ---
 
@@ -608,5 +537,5 @@ When a tag is pushed (e.g., `v2.3.0`), the pipeline:
 
 <p align="center">
   <b>Built with ❤️ for effortless financial tracking</b><br/>
-  <i>Your spending, captured automatically — one SMS at a time.</i>
+  <i>Your spending, captured automatically — one email at a time.</i>
 </p>

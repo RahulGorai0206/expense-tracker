@@ -13,7 +13,7 @@ import androidx.room.Query
  * Before this table existed the only copy of an awaiting-approval transaction
  * lived in PendingIntent extras plus a 30s alarm — a reboot, force-stop or
  * battery-optimizer kill inside that window destroyed it silently, and the
- * originating SMS had already been consumed. Rows here survive all of that and
+ * originating message had already been consumed. Rows here survive all of that and
  * are reconciled on next launch.
  */
 @Entity(tableName = "pending_transactions")
@@ -29,7 +29,7 @@ data class PendingTransaction(
     val latitude: Double? = null,
     val longitude: Double? = null,
     val createdAt: Long = System.currentTimeMillis(),
-    /** Becomes the transaction's type: "automated" for SMS, "email" for Gmail. */
+    /** Becomes the transaction's type: "email", or "automated" for one left over from SMS. */
     val source: String = "automated"
 ) {
     fun toTransaction(status: String): Transaction = Transaction(

@@ -53,9 +53,9 @@ object SplitShareBooking {
         share: SplitShare
     ): Int {
         val db = AppDatabase.getDatabase(context)
-        // Categorised from the description with the same rules SMS use, so a
+        // Categorised from the description with the same rules bank emails use, so a
         // "Swiggy dinner" split lands under Dining rather than Other.
-        val category = TransactionExtractor().categorize(expense.description.lowercase())
+        val category = TransactionText.categorize(expense.description)
         val transaction = buildTransaction(eventName, expense, share, category)
 
         val localId = db.transactionDao().insertAndReturnId(transaction)

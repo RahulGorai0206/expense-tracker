@@ -106,22 +106,13 @@
 -keep class com.myapp.expensetracker.worker.** { *; }
 
 # ── Android components referenced from the manifest ─────────────────────────
-# AAPT generates keep rules for these, but they are the SMS/RCS capture path,
-# so they are pinned explicitly rather than relied upon.
--keep class com.myapp.expensetracker.SmsReceiver { *; }
--keep class com.myapp.expensetracker.SmsMonitorService { *; }
--keep class com.myapp.expensetracker.TransactionNotificationListener { *; }
+# AAPT generates keep rules for these too; pinned explicitly rather than relied
+# upon.
 -keep class com.myapp.expensetracker.NotificationReceiver { *; }
 -keep class com.myapp.expensetracker.BootReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.PinnedWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseApplication { *; }
-
-# ── ML Kit (entity extraction + language id) ────────────────────────────────
-# Model loading and the native bridge are reflective.
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
--dontwarn com.google.mlkit.**
 
 # ── MediaPipe GenAI (Gemma on-device inference) ─────────────────────────────
 # Pure JNI: the native layer looks these up by name, so obfuscation breaks the

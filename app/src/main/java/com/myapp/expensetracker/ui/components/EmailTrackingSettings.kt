@@ -22,7 +22,6 @@ import androidx.compose.material.icons.filled.Email
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
-import androidx.compose.material.icons.filled.Sms
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.CircularProgressIndicator
@@ -30,9 +29,6 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.RadioButton
-import androidx.compose.material3.SegmentedButton
-import androidx.compose.material3.SegmentedButtonDefaults
-import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
@@ -50,28 +46,20 @@ import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import com.myapp.expensetracker.AppDatabase
+import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.EmailSourceState
 import com.myapp.expensetracker.GmailClient
 import com.myapp.expensetracker.GmailException
 import com.myapp.expensetracker.ProcessedEmail
-import com.myapp.expensetracker.TransactionSource
-import com.myapp.expensetracker.TransactionSourceStore
 import com.myapp.expensetracker.ui.screens.SettingsItem
 import com.myapp.expensetracker.worker.EmailSyncWorker
 import kotlinx.coroutines.launch
 
-/**
- * Chooses between SMS and email, with everything email mode needs beneath it.
- *
- * Tapping Email only opens the label list. The switch happens once a label is
- * picked, so there's never a gap where neither source is being read.
- */
+/** Turns email tracking on by choosing a Gmail label, and shows how it's going. */
 @Composable
-fun TransactionSourceSettings(state: EmailSourceState, isCloudConnected: Boolean) {
+fun EmailTrackingSettings(state: EmailSourceState, isCloudConnected: Boolean) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
-    val haptics = rememberHaptics()
-    val usesEmail = state.source == TransactionSource.EMAIL
     val unreadable by remember {
         AppDatabase.getDatabase(context).processedEmailDao().observeUnreadable()
     }.collectAsState(initial = emptyList())
@@ -79,39 +67,22 @@ fun TransactionSourceSettings(state: EmailSourceState, isCloudConnected: Boolean
         .collectAsState(initial = false)
 
     var showLabels by remember { mutableStateOf(false) }
-    var confirmSms by remember { mutableStateOf(false) }
     var showUnreadable by remember { mutableStateOf(false) }
 
     if (showLabels) {
         LabelPickerDialog(
-            current = state.label.takeIf { usesEmail },
+            current = state.label.takeIf { state.isOn },
             onDismiss = { showLabels = false },
             onPick = { label ->
                 showLabels = false
-                TransactionSourceStore.useEmail(context, label)
+                EmailSource.start(context, label)
                 Toast.makeText(context, "Reading new emails under $label", Toast.LENGTH_SHORT)
                     .show()
+            },
+            onStop = {
+                showLabels = false
+                EmailSource.stop(context)
             }
-        )
-    }
-
-    if (confirmSms) {
-        AlertDialog(
-            onDismissRequest = { confirmSms = false },
-            title = { Text("Switch to SMS?", fontWeight = FontWeight.Black) },
-            text = {
-                Text("Emails will no longer be checked. SMS you received while using email won't be added.")
-            },
-            confirmButton = {
-                Button(onClick = {
-                    confirmSms = false
-                    TransactionSourceStore.useSms(context)
-                }) { Text("Switch") }
-            },
-            dismissButton = {
-                TextButton(onClick = { confirmSms = false }) { Text("Cancel") }
-            },
-            shape = RoundedCornerShape(28.dp)
         )
     }
 
@@ -128,49 +99,27 @@ fun TransactionSourceSettings(state: EmailSourceState, isCloudConnected: Boolean
         )
     }
 
-    SingleChoiceSegmentedButtonRow(modifier = Modifier.fillMaxWidth()) {
-        SegmentedButton(
-            selected = !usesEmail,
-            onClick = {
-                if (usesEmail) {
-                    haptics.tick()
-                    confirmSms = true
-                }
+    if (!state.isOn) {
+        SettingsItem(
+            title = if (isCloudConnected) "Choose a Gmail label" else "Email tracking is off",
+            subtitle = if (isCloudConnected) {
+                "New bank emails under it are added for you"
+            } else {
+                "Set up Google Sheets Sync first. Emails are read through its script."
             },
-            shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2),
-            icon = { Icon(Icons.Default.Sms, null, modifier = Modifier.size(18.dp)) }
-        ) { Text("SMS", fontWeight = FontWeight.Bold) }
-        SegmentedButton(
-            selected = usesEmail,
-            enabled = usesEmail || isCloudConnected,
-            onClick = {
-                if (!usesEmail) {
-                    haptics.tick()
-                    showLabels = true
-                }
-            },
-            shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2),
-            icon = { Icon(Icons.Default.Email, null, modifier = Modifier.size(18.dp)) }
-        ) { Text("Email", fontWeight = FontWeight.Bold) }
+            icon = Icons.Default.Email,
+            onClick = if (isCloudConnected) {
+                { showLabels = true }
+            } else {
+                null
+            }
+        )
+        return
     }
 
-    Spacer(modifier = Modifier.height(8.dp))
-    Text(
-        when {
-            usesEmail -> "Bank emails are checked about every 30 minutes. SMS isn't read."
-            isCloudConnected -> "Bank SMS are read as they arrive."
-            else -> "Bank SMS are read as they arrive. To use email, set up Google Sheets Sync first."
-        },
-        style = MaterialTheme.typography.bodySmall,
-        color = MaterialTheme.colorScheme.onSurfaceVariant
-    )
-
-    if (!usesEmail) return
-
-    Spacer(modifier = Modifier.height(8.dp))
     SettingsItem(
         title = "Gmail label",
-        subtitle = state.label,
+        subtitle = "${state.label}, checked about every 30 minutes",
         icon = Icons.AutoMirrored.Filled.Label,
         onClick = { showLabels = true }
     )
@@ -236,7 +185,8 @@ private fun SourceDivider() {
 private fun LabelPickerDialog(
     current: String?,
     onDismiss: () -> Unit,
-    onPick: (String) -> Unit
+    onPick: (String) -> Unit,
+    onStop: () -> Unit
 ) {
     val context = LocalContext.current
     var attempt by remember { mutableIntStateOf(0) }
@@ -316,7 +266,16 @@ private fun LabelPickerDialog(
                 Button(onClick = { attempt++ }) { Text("Try again") }
             }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                if (current != null) {
+                    TextButton(onClick = onStop) {
+                        Text("Turn off tracking", color = MaterialTheme.colorScheme.error)
+                    }
+                }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
         shape = RoundedCornerShape(28.dp)
     )
 }

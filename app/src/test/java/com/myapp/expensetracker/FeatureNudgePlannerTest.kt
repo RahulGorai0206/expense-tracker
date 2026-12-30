@@ -93,8 +93,7 @@ class FeatureNudgePlannerTest {
             state = unusedFeatureState().copy(
                 hasBudget = false,
                 cloudSyncConfigured = true,
-                backgroundSmsMonitoringEnabled = true,
-                notificationListenerEnabled = true,
+                emailTrackingEnabled = true,
                 aiModelDownloaded = true,
                 homeWidgetPinned = true
             ),
@@ -112,8 +111,7 @@ class FeatureNudgePlannerTest {
         notificationsAllowed = true,
         hasBudget = false,
         cloudSyncConfigured = false,
-        backgroundSmsMonitoringEnabled = false,
-        notificationListenerEnabled = false,
+        emailTrackingEnabled = false,
         aiModelDownloaded = false,
         homeWidgetPinned = false,
         transactionCount = 0
@@ -124,8 +122,7 @@ class FeatureNudgePlannerTest {
         notificationsAllowed = true,
         hasBudget = true,
         cloudSyncConfigured = true,
-        backgroundSmsMonitoringEnabled = true,
-        notificationListenerEnabled = true,
+        emailTrackingEnabled = true,
         aiModelDownloaded = true,
         homeWidgetPinned = true,
         transactionCount = 0

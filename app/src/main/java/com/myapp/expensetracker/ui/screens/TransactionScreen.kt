@@ -381,7 +381,7 @@ fun TransactionScreen(
             EmptyState(
                 icon = Icons.AutoMirrored.Filled.ReceiptLong,
                 title = "No Transactions Yet",
-                description = "Your entire spending history will be listed here. Start by adding a transaction manually or letting the app track your SMS.",
+                description = "Your entire spending history will be listed here. Start by adding a transaction manually or letting the app read your bank emails.",
                 modifier = Modifier.weight(1f)
             )
         } else {

@@ -4,7 +4,7 @@ import androidx.room.Entity
 import androidx.room.Index
 import androidx.room.PrimaryKey
 
-// bodyHash is probed on every incoming SMS by the dedup check — without this
+// bodyHash is probed for every bank email by the dedup check — without this
 // index that is a full table scan per message.
 @Entity(tableName = "transactions", indices = [Index(value = ["bodyHash"])])
 data class Transaction(

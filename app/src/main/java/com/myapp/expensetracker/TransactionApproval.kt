@@ -10,9 +10,7 @@ import android.util.Log
 import androidx.room.withTransaction
 
 /**
- * The single approval pipeline shared by every detection layer (SmsReceiver,
- * SmsMonitorService's ContentObserver, TransactionNotificationListener and
- * EmailSync).
+ * The approval pipeline for transactions found in bank emails.
  *
  * A detected transaction is written to [PendingTransaction] *before* the
  * notification is posted, so the pending state is durable. Accept, Deny and the
@@ -39,39 +37,16 @@ object TransactionApproval {
     const val EXTRA_PENDING_ID = "pendingId"
     const val EXTRA_NOTIFICATION_ID = "notificationId"
 
-    /** Same window the in-memory cross-layer guard uses. */
-    private const val QUEUE_DEDUP_WINDOW_MS = TransactionDedup.DB_DEDUP_WINDOW_MS
+    /** How close two rows with the same body hash must be to be the same one. */
+    const val DEDUP_WINDOW_MS = 3_600_000L // 1 hour
 
     /**
      * Persists [transaction] as pending and posts the Accept/Deny notification.
-     * Safe to call from any detection layer — an equivalent already-queued
-     * message is dropped.
-     */
-    suspend fun requestApproval(context: Context, transaction: Transaction) {
-        val appContext = context.applicationContext
-        val dao = AppDatabase.getDatabase(appContext).pendingTransactionDao()
-
-        val alreadyQueued = dao.countMatching(
-            date = transaction.date,
-            bodyHash = transaction.bodyHash,
-            windowMs = QUEUE_DEDUP_WINDOW_MS
-        )
-        if (alreadyQueued > 0) {
-            Log.d(TAG, "Skipping — an equivalent transaction is already awaiting approval")
-            return
-        }
-
-        val pendingId = insertPending(dao, transaction)
-        showNotification(appContext, transaction, notificationIdFor(pendingId), pendingId)
-    }
-
-    /**
-     * [requestApproval] for a transaction read from an email. The email is
-     * marked as handled in the same database transaction that queues it, so a
+     * The [email] is marked as handled in the same database transaction, so a
      * crash can neither lose it nor queue it twice. Returns false when the
      * transaction is already recorded or awaiting approval.
      */
-    suspend fun requestEmailApproval(
+    suspend fun requestApproval(
         context: Context,
         transaction: Transaction,
         email: ProcessedEmail
@@ -85,11 +60,11 @@ object TransactionApproval {
                 transaction.date,
                 transaction.amount,
                 transaction.bodyHash,
-                QUEUE_DEDUP_WINDOW_MS
+                DEDUP_WINDOW_MS
             ) + db.pendingTransactionDao().countMatching(
                 transaction.date,
                 transaction.bodyHash,
-                QUEUE_DEDUP_WINDOW_MS
+                DEDUP_WINDOW_MS
             )
             if (known > 0) null else insertPending(db.pendingTransactionDao(), transaction)
         } ?: return false
@@ -194,7 +169,7 @@ object TransactionApproval {
             date = transaction.date,
             amount = transaction.amount,
             bodyHash = transaction.bodyHash,
-            windowMs = TransactionDedup.DB_DEDUP_WINDOW_MS
+            windowMs = DEDUP_WINDOW_MS
         )
 
         if (existing != null) {
@@ -278,11 +253,11 @@ object TransactionApproval {
             .setWhen(triggerAt)
             .addAction(android.R.drawable.ic_input_add, "Accept", acceptIntent)
             .addAction(android.R.drawable.ic_delete, "Deny", denyIntent)
-            .apply { if (transaction.type == "email") setGroup(EMAIL_GROUP) }
+            .setGroup(EMAIL_GROUP)
             .build()
 
         notificationManager.notify(notificationId, notification)
-        if (transaction.type == "email") showEmailSummary(context, notificationManager)
+        showEmailSummary(context, notificationManager)
 
         val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
         if (alarmManager.canScheduleExactAlarms()) {

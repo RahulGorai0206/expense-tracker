@@ -120,4 +120,40 @@ class SyncMergeTest {
         assertEquals(8, matcher.match(null, local(id = 0))?.id)
         assertEquals(9, matcher.match(null, local(id = 0, amount = -12.0, body = "b"))?.id)
     }
+
+    // ── Reading a cloud record ───────────────────────────────────────────────
+
+    private fun remote(amount: Double, type: String?, body: String = "") = RemoteTransaction(
+        id = "REC-1", created_at = null, updated_at = null, status = "Cleared",
+        amount = amount, sender = "Ravi", date = 1L, body = body, category = "Other",
+        tag = null, type = type, latitude = null, longitude = null
+    )
+
+    @Test
+    fun `a manual credit stays a credit whatever its note says`() {
+        assertEquals(500.0, remote(500.0, "manual").toTransaction().amount, 0.0)
+        assertEquals(500.0, remote(500.0, "manual", "Rent share from Ravi").toTransaction().amount, 0.0)
+    }
+
+    @Test
+    fun `spending stays spending, even when its text mentions a credit`() {
+        assertEquals(-300.0, remote(-300.0, "manual").toTransaction().amount, 0.0)
+        assertEquals(
+            -300.0,
+            remote(-300.0, "automated", "debited and credited to payee").toTransaction().amount,
+            0.0
+        )
+    }
+
+    @Test
+    fun `other sources keep their sign too`() {
+        listOf("email", "AI", "automated", null).forEach { type ->
+            assertEquals(120.0, remote(120.0, type, "You have received Rs 120").toTransaction().amount, 0.0)
+        }
+    }
+
+    @Test
+    fun `an unsigned row typed into the sheet as a debit is spending`() {
+        assertEquals(-80.0, remote(80.0, "Debit").toTransaction().amount, 0.0)
+    }
 }

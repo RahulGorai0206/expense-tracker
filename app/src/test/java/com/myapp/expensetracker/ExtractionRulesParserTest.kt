@@ -12,77 +12,51 @@ import org.junit.Test
  */
 class ExtractionRulesParserTest {
 
-    private fun parse(json: String) = ExtractionRulesParser.parse(json)
+    private fun json(
+        header: String = "\"schemaVersion\": 2, \"version\": 5,",
+        debit: String = "[\"debited\"]",
+        credit: String = "[\"credited\"]",
+        amounts: String = "[\"(?:Rs|INR)\\\\s*(\\\\d+)\"]",
+        extra: String = ""
+    ) = "{$header \"email\": {\"debitPhrases\": $debit, \"creditPhrases\": $credit, " +
+            "\"amountPatterns\": $amounts $extra}}"
+
+    private fun rules(json: String): ExtractionRules {
+        val result = ExtractionRulesParser.parse(json)
+        assertTrue("expected rules, got $result", result is ExtractionRulesParser.Result.Success)
+        return (result as ExtractionRulesParser.Result.Success).rules
+    }
 
     private fun failureReason(json: String): String {
-        val result = parse(json)
+        val result = ExtractionRulesParser.parse(json)
         assertTrue("expected rejection, got $result", result is ExtractionRulesParser.Result.Failure)
         return (result as ExtractionRulesParser.Result.Failure).reason
     }
-
-    private val minimalValid = """
-        {
-          "schemaVersion": 1,
-          "version": 3,
-          "releasedAt": "2026-08-16",
-          "spendKeywords": ["debited"],
-          "receiveKeywords": ["credited"],
-          "amountPatterns": ["(?:Rs\\.?|INR)\\s*(\\d+)"]
-        }
-    """.trimIndent()
-
-    // ── The file that actually ships ─────────────────────────────────────────
 
     @Test
     fun `the shipped rules file is valid`() {
         val rules = ShippedRules.load()
 
-        assertTrue(rules.version >= 1)
-        assertTrue(rules.spendKeywords.isNotEmpty())
-        assertTrue(rules.receiveKeywords.isNotEmpty())
-        assertTrue(rules.amountPatterns.isNotEmpty())
-        assertTrue(rules.categories.isNotEmpty())
-    }
-
-    @Test
-    fun `shipped rules preserve the behaviour the extractor depends on`() {
-        val rules = ShippedRules.load()
-
-        assertTrue("debited" in rules.spendKeywords)
-        assertTrue("credited" in rules.receiveKeywords)
-        assertTrue("txn" in rules.spendKeywords)
-        assertTrue("limit" in rules.txnDisqualifiers)
-        assertEquals(15, rules.balanceLookback)
+        assertTrue("debited" in rules.email.debitPhrases)
+        assertTrue("credited" in rules.email.creditPhrases)
+        assertTrue(rules.creditCardBillPhrases.isNotEmpty())
         assertTrue(rules.categories.containsKey("Dining"))
     }
 
-    // ── Acceptance ───────────────────────────────────────────────────────────
-
     @Test
     fun `a minimal valid file parses`() {
-        val result = parse(minimalValid)
-        assertTrue(result is ExtractionRulesParser.Result.Success)
-
-        val rules = (result as ExtractionRulesParser.Result.Success).rules
-        assertEquals(3, rules.version)
-        assertEquals("2026-08-16", rules.releasedAt)
-        assertEquals(15, rules.balanceLookback) // default when omitted
+        val rules = rules(json())
+        assertEquals(5, rules.version)
+        assertEquals(30, rules.email.nonAmountLookback) // default when omitted
     }
 
     @Test
     fun `blank and null terms are dropped rather than poisoning matching`() {
-        val json = """
-            {"schemaVersion":1,"version":1,
-             "spendKeywords":["debited","  ","spent"],
-             "receiveKeywords":["credited"],
-             "amountPatterns":["(\\d+)"]}
-        """.trimIndent()
-
-        val rules = (parse(json) as ExtractionRulesParser.Result.Success).rules
-        assertEquals(listOf("debited", "spent"), rules.spendKeywords)
+        assertEquals(
+            listOf("debited", "spent"),
+            rules(json(debit = "[\"debited\", \"  \", null, \"spent\"]")).email.debitPhrases
+        )
     }
-
-    // ── Rejection ────────────────────────────────────────────────────────────
 
     @Test
     fun `malformed json is rejected`() {
@@ -91,94 +65,67 @@ class ExtractionRulesParserTest {
 
     @Test
     fun `a newer schema is refused rather than half-understood`() {
-        val json = minimalValid.replace("\"schemaVersion\": 1", "\"schemaVersion\": 99")
-        assertTrue(failureReason(json).contains("Update the app"))
+        assertTrue(
+            failureReason(json(header = "\"schemaVersion\": 99, \"version\": 5,"))
+                .contains("Update the app")
+        )
     }
 
     @Test
     fun `a missing version is rejected`() {
-        val json = minimalValid.replace("\"version\": 3,", "")
-        assertTrue(failureReason(json).contains("version"))
+        assertTrue(failureReason(json(header = "\"schemaVersion\": 2,")).contains("version"))
     }
 
     @Test
-    fun `empty keyword lists are rejected because detection would stop`() {
+    fun `a download from before email support is rejected`() {
+        val sms = "{\"schemaVersion\": 1, \"version\": 3, \"spendKeywords\": [\"debited\"]}"
+        assertTrue(failureReason(sms).contains("No email rules"))
+    }
+
+    @Test
+    fun `empty phrase or pattern lists are rejected because detection would stop`() {
+        assertTrue(failureReason(json(debit = "[]")).contains("debit and credit"))
+        assertTrue(failureReason(json(credit = "[]")).contains("debit and credit"))
+        assertTrue(failureReason(json(amounts = "[]")).contains("amount pattern"))
+    }
+
+    @Test
+    fun `bad patterns are rejected instead of crashing later`() {
+        assertTrue(failureReason(json(amounts = "[\"(unclosed[\"]")).contains("regex"))
+        assertTrue(failureReason(json(amounts = "[\"Rs\\\\d+\"]")).contains("capture group"))
         assertTrue(
-            failureReason(minimalValid.replace("[\"debited\"]", "[]"))
-                .contains("spend keywords")
+            failureReason(json(amounts = "[\"(${"a".repeat(400)})\"]")).contains("long")
         )
         assertTrue(
-            failureReason(minimalValid.replace("[\"credited\"]", "[]"))
-                .contains("receive keywords")
+            failureReason(json(extra = ", \"merchantPatterns\": [\"(\"]")).contains("merchant pattern")
         )
     }
 
     @Test
-    fun `an invalid regex is rejected instead of crashing at parse time`() {
-        val json = minimalValid.replace(
-            "\"(?:Rs\\\\.?|INR)\\\\s*(\\\\d+)\"",
-            "\"(unclosed[\""
+    fun `an out of range lookback is rejected`() {
+        assertTrue(
+            failureReason(json(extra = ", \"nonAmountLookback\": 9999")).contains("nonAmountLookback")
         )
-        assertTrue(failureReason(json).contains("regex"))
-    }
-
-    @Test
-    fun `a pattern with no capture group is rejected`() {
-        val json = minimalValid.replace(
-            "\"(?:Rs\\\\.?|INR)\\\\s*(\\\\d+)\"",
-            "\"Rs\\\\d+\""
-        )
-        assertTrue(failureReason(json).contains("capture group"))
-    }
-
-    @Test
-    fun `an absurdly long pattern is rejected`() {
-        val long = "(" + "a".repeat(400) + ")"
-        val json = minimalValid.replace("\"(?:Rs\\\\.?|INR)\\\\s*(\\\\d+)\"", "\"$long\"")
-        assertTrue(failureReason(json).contains("long"))
-    }
-
-    @Test
-    fun `an out of range balance lookback is rejected`() {
-        val json = minimalValid.replace("\"version\": 3,", "\"version\": 3, \"balanceLookback\": 9999,")
-        assertTrue(failureReason(json).contains("balanceLookback"))
     }
 
     @Test
     fun `empty categories are dropped without failing the whole file`() {
-        val json = minimalValid.replace(
-            "\"version\": 3,",
-            "\"version\": 3, \"categories\": {\"Dining\": [], \"Transport\": [\"Uber\"]},"
+        val rules = rules(
+            json(
+                header = "\"schemaVersion\": 2, \"version\": 5, " +
+                        "\"categories\": {\"Dining\": [], \"Transport\": [\"Uber\"]},"
+            )
         )
-        val rules = (parse(json) as ExtractionRulesParser.Result.Success).rules
-
         assertFalse(rules.categories.containsKey("Dining"))
         assertEquals(listOf("Uber"), rules.categories["Transport"])
     }
 
-    // ── Email section ────────────────────────────────────────────────────────
-
-    @Test
-    fun `files without an email section still parse`() {
-        val rules = (parse(minimalValid) as ExtractionRulesParser.Result.Success).rules
-        assertEquals(null, rules.email)
-    }
-
-    @Test
-    fun `a broken email section is rejected`() {
-        val json = minimalValid.replace(
-            "\"version\": 3,",
-            "\"version\": 3, \"email\": {\"debitPhrases\": [\"debited\"], \"creditPhrases\": [\"credited\"], \"amountPatterns\": [\"(\"]},"
-        )
-        assertTrue(failureReason(json).contains("email amount pattern"))
-    }
-
     @Test
     fun `rules shipped in an update outrank an older download`() {
-        val old = (parse(minimalValid) as ExtractionRulesParser.Result.Success).rules
-        val bundled = old.copy(version = 4)
-        assertEquals(4, ExtractionRulesRepository.newerOf(old, bundled).version)
-        assertEquals(5, ExtractionRulesRepository.newerOf(old.copy(version = 5), bundled).version)
+        val old = rules(json())
+        val bundled = old.copy(version = 6)
+        assertEquals(6, ExtractionRulesRepository.newerOf(old, bundled).version)
+        assertEquals(7, ExtractionRulesRepository.newerOf(old.copy(version = 7), bundled).version)
     }
 
     @Test
