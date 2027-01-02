@@ -3,26 +3,20 @@ package com.myapp.expensetracker
 import android.content.Context
 import android.util.Log
 import androidx.room.withTransaction
-import com.google.mediapipe.tasks.genai.llminference.LlmInference
-import com.google.mediapipe.tasks.genai.llminference.LlmInference.LlmInferenceOptions
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
-import kotlinx.coroutines.runBlocking
 import kotlinx.coroutines.withContext
-import java.io.File
-import java.net.URL
 
 /**
  * Scans older bank emails, from before email tracking was turned on.
  *
- * ML Kit and the email rules read the amount. The on-device model only settles what they
- * can't: which way the money went, and the category. It never supplies an
- * amount, so it can't invent one.
+ * The same rules as regular checks decide the amount and whether money went in or
+ * out. Emails where that isn't clear are listed for the user, never guessed:
+ * these transactions are saved without asking. [PaymentAssistant] only fills in
+ * categories, and only if it's downloaded.
  */
 class LazySyncManager(private val context: Context) {
     private val database = AppDatabase.getDatabase(context)
-
-    internal data class Answer(val isDebit: Boolean, val category: String)
 
     data class SyncProgress(
         val message: String,
@@ -32,29 +26,8 @@ class LazySyncManager(private val context: Context) {
     )
 
     companion object {
-        private const val MODEL_URL = "https://huggingface.co/rperuman/gemma-2b-it-cpu-int4.bin/resolve/main/gemma-2b-it-cpu-int4.bin"
-        private const val MODEL_FILE_NAME = "gemma.bin"
-
         /** An email and the SMS about the same payment can be minutes apart. */
         private const val SMS_MATCH_WINDOW_MS = 15 * 60 * 1000L
-
-        /** Null means the model says it isn't a completed transaction. */
-        internal fun parseAnswer(response: String): Answer? {
-            if (response.trim().startsWith("INVALID", ignoreCase = true)) return null
-            val isDebit = Regex("""\b(DEBIT|CREDIT)\b""", RegexOption.IGNORE_CASE)
-                .find(response)?.value?.equals("DEBIT", ignoreCase = true) ?: return null
-            val category = Regex("""CATEGORY:\s*([a-zA-Z]+)""", RegexOption.IGNORE_CASE)
-                .find(response)?.groupValues?.get(1).orEmpty()
-            return Answer(
-                isDebit = isDebit,
-                category = CATEGORIES.firstOrNull { it.equals(category, ignoreCase = true) }
-                    ?: "Other"
-            )
-        }
-
-        private val CATEGORIES = listOf(
-            "Dining", "Transport", "Groceries", "Shopping", "Bills", "Entertainment", "Health"
-        )
     }
 
     suspend fun syncEmails(
@@ -66,26 +39,14 @@ class LazySyncManager(private val context: Context) {
             val label = EmailSource.current(context).label
             if (label.isBlank()) throw GmailException("Choose a Gmail label first.")
 
-            onProgress(SyncProgress("Checking AI model..."))
-            val modelFile = File(context.filesDir, MODEL_FILE_NAME)
-            if (!modelFile.exists()) {
-                downloadModel(modelFile) { status ->
-                    runBlocking { onProgress(SyncProgress(status)) }
-                }
-            }
-
             onProgress(SyncProgress("Fetching emails..."))
             val emails = fetchEmails(label, startDate, endDate)
 
-            onProgress(SyncProgress("Initializing AI..."))
-            val options = LlmInferenceOptions.builder()
-                .setModelPath(modelFile.absolutePath)
-                .setMaxTokens(1024)
-                .build()
-
-            LlmInference.createFromOptions(context, options).use { llmInference ->
-                var added = 0
-                var alreadyRecorded = 0
+            var added = 0
+            var alreadyRecorded = 0
+            var unclear = 0
+            val assistant = lazy { PaymentAssistant.open(context) }
+            try {
                 emails.forEachIndexed { index, email ->
                     onProgress(
                         SyncProgress(
@@ -95,21 +56,29 @@ class LazySyncManager(private val context: Context) {
                             added = added
                         )
                     )
-                    val transaction = read(llmInference, email) ?: return@forEachIndexed
-                    if (save(email, transaction)) added++ else alreadyRecorded++
+                    when (val found = read(email)) {
+                        Found.Nothing -> Unit
+                        is Found.Unclear -> if (listUnclear(email, found.reason)) unclear++
+                        is Found.Payment -> {
+                            val saved = save(email, found) { categorized(it, assistant) }
+                            if (saved) added++ else alreadyRecorded++
+                        }
+                    }
                 }
-
-                onProgress(
-                    SyncProgress(
-                        message = summary(emails.size, added, alreadyRecorded),
-                        current = emails.size,
-                        total = emails.size,
-                        added = added
-                    )
-                )
-                if (added > 0) enqueueWidgetUpdate(context)
-                true
+            } finally {
+                if (assistant.isInitialized()) assistant.value?.close()
             }
+
+            onProgress(
+                SyncProgress(
+                    message = summary(emails.size, added, alreadyRecorded, unclear),
+                    current = emails.size,
+                    total = emails.size,
+                    added = added
+                )
+            )
+            if (added > 0) enqueueWidgetUpdate(context)
+            true
         } catch (e: CancellationException) {
             throw e
         } catch (e: Throwable) {
@@ -119,11 +88,12 @@ class LazySyncManager(private val context: Context) {
         }
     }
 
-    private fun summary(checked: Int, added: Int, alreadyRecorded: Int): String = buildString {
+    private fun summary(checked: Int, added: Int, alreadyRecorded: Int, unclear: Int): String = buildString {
         append("Checked $checked email${if (checked == 1) "" else "s"}, ")
         append("added $added transaction${if (added == 1) "" else "s"}.")
         // Otherwise "added 0" looks like the emails weren't understood.
         if (alreadyRecorded > 0) append(" $alreadyRecorded already recorded or deleted before.")
+        if (unclear > 0) append(" $unclear couldn't be read: see Transaction Source in Settings.")
     }
 
     /** Pages arrive oldest first, so the first email past [endDate] ends it. */
@@ -146,10 +116,15 @@ class LazySyncManager(private val context: Context) {
         }
     }
 
-    private suspend fun read(llmInference: LlmInference, email: GmailMessage): Transaction? {
+    private sealed interface Found {
+        data object Nothing : Found
+        data class Unclear(val reason: String) : Found
+        data class Payment(val transaction: Transaction, val reference: String?) : Found
+    }
+
+    private suspend fun read(email: GmailMessage): Found {
         val prefs = context.getSharedPreferences("prefs", Context.MODE_PRIVATE)
         val rules = ExtractionRulesRepository.current()
-        val sender = EmailSync.senderName(email.sender.orEmpty())
         val result = EmailTransactionParser.parse(
             subject = email.subject.orEmpty(),
             body = email.body.orEmpty(),
@@ -158,35 +133,53 @@ class LazySyncManager(private val context: Context) {
             cardBillPhrases = rules.creditCardBillPhrases,
             findMoney = MlKitMoneyFinder::find
         )
+        return when (result) {
+            is EmailTransactionParser.Result.Ignored -> Found.Nothing
 
-        val transaction = when (result) {
-            is EmailTransactionParser.Result.Ignored -> return null
+            // Without an amount it most likely isn't a transaction at all.
+            is EmailTransactionParser.Result.Unreadable ->
+                if (result.amount != null) Found.Unclear(result.reason) else Found.Nothing
 
             is EmailTransactionParser.Result.Parsed -> {
-                val payee = result.merchant ?: sender
-                val category = TransactionText.categorize(payee)
-                transaction(
-                    email, payee, result.amount, result.text,
-                    category = if (category != "Other") category else {
-                        ask(llmInference, result.text)?.category ?: category
-                    },
-                    type = "email"
-                )
-            }
-
-            is EmailTransactionParser.Result.Unreadable -> {
-                // No rupee amount, so there's nothing to record.
-                val amount = result.amount ?: return null
-                val answer = ask(llmInference, result.text) ?: return null
-                transaction(
-                    email, result.merchant ?: sender, if (answer.isDebit) -amount else amount,
-                    result.text, answer.category,
-                    type = "AI"
+                if (result.amount > 0 && prefs.getBoolean("track_only_debits", false)) {
+                    return Found.Nothing
+                }
+                val payee = result.merchant ?: EmailSync.senderName(email.sender.orEmpty())
+                Found.Payment(
+                    transaction(
+                        email, payee, result.amount, result.text,
+                        category = TransactionText.categorize(payee),
+                        type = "email"
+                    ),
+                    result.reference
                 )
             }
         }
-        val creditNotWanted = transaction.amount > 0 && prefs.getBoolean("track_only_debits", false)
-        return transaction.takeUnless { creditNotWanted }
+    }
+
+    private fun categorized(
+        transaction: Transaction, assistant: Lazy<PaymentAssistant?>
+    ): Transaction {
+        if (transaction.category != "Other") return transaction
+        val category = assistant.value?.category(transaction.sender) ?: return transaction
+        return transaction.copy(category = category)
+    }
+
+    /** Adds it to "Emails we couldn't read". False if it has been dealt with before. */
+    private suspend fun listUnclear(email: GmailMessage, reason: String): Boolean {
+        val dao = database.processedEmailDao()
+        if (dao.countSettled(email.id!!) > 0) return false
+        dao.upsert(
+            ProcessedEmail(
+                messageId = email.id,
+                outcome = ProcessedEmail.UNREADABLE,
+                receivedAt = email.date!!,
+                sender = EmailSync.senderName(email.sender.orEmpty()),
+                subject = email.subject.orEmpty(),
+                reason = reason
+            )
+        )
+        return true
     }
 
     private fun transaction(
@@ -209,29 +202,27 @@ class LazySyncManager(private val context: Context) {
         syncStatus = "pending"
     )
 
-    /** Returns false when the payment is already recorded, or was and got deleted. */
-    private suspend fun save(email: GmailMessage, transaction: Transaction): Boolean {
+    /**
+     * Returns false when the payment is already recorded, or was and got deleted.
+     * [finish] runs only for new payments, as it can be slow.
+     */
+    private suspend fun save(
+        email: GmailMessage,
+        found: Found.Payment,
+        finish: (Transaction) -> Transaction
+    ): Boolean {
+        if (isRecorded(email, found)) return false
+        val transaction = finish(found.transaction)
         val localId = database.withTransaction {
-            val known = database.processedEmailDao().countQueued(email.id!!) +
-                database.transactionDao().checkDuplicate(
-                    transaction.date,
-                    transaction.amount,
-                    transaction.bodyHash,
-                    TransactionApproval.DEDUP_WINDOW_MS
-                ) +
-                database.transactionDao().countSmsMatches(
-                    transaction.date,
-                    transaction.amount,
-                    SMS_MATCH_WINDOW_MS
-                )
-            if (known > 0) return@withTransaction null
-
+            // Again: a regular check may have recorded it in the meantime.
+            if (isRecorded(email, found)) return@withTransaction null
             database.processedEmailDao().upsert(
                 ProcessedEmail(
-                    messageId = email.id,
+                    messageId = email.id!!,
                     outcome = ProcessedEmail.QUEUED,
                     receivedAt = transaction.date,
-                    amount = transaction.amount
+                    amount = transaction.amount,
+                    reference = found.reference
                 )
             )
             database.transactionDao().insertAndReturnId(transaction)
@@ -240,112 +231,18 @@ class LazySyncManager(private val context: Context) {
         return true
     }
 
-    private fun ask(llmInference: LlmInference, email: String): Answer? {
-        val prompt = """
-            <start_of_turn>user
-            You classify bank emails. Did money ALREADY move in or out of the customer's account?
-
-            Answer INVALID for OTPs, login alerts, bills or payments that are due, offers, and anything where no money has moved yet.
-            Otherwise answer in this exact format:
-            TYPE: (DEBIT if money went out, CREDIT if money came in)
-            CATEGORY: (Dining, Transport, Groceries, Shopping, Bills, Entertainment, Health, or Other)
-
-            Examples:
-            Email: "Your A/c XX123 was charged Rs 1200.50 at Swiggy"
-            Response: TYPE: DEBIT, CATEGORY: Dining
-
-            Email: "Rs 350.00 is now in your A/c XX456. UPI Ref 12345"
-            Response: TYPE: CREDIT, CATEGORY: Other
-
-            Email: "Your card payment of Rs 900 is due tomorrow"
-            Response: INVALID
-
-            Email: "$email"<end_of_turn>
-            <start_of_turn>model
-        """.trimIndent()
-        return parseAnswer(llmInference.generateResponse(prompt))
-    }
-
-    fun isModelDownloaded(): Boolean {
-        return File(context.filesDir, MODEL_FILE_NAME).exists()
-    }
-
-    fun deleteModel(): Boolean {
-        val file = File(context.filesDir, MODEL_FILE_NAME)
-        return if (file.exists()) file.delete() else false
-    }
-
-    suspend fun downloadModelOnly(onProgress: (String) -> Unit): Boolean =
-        withContext(Dispatchers.IO) {
-            try {
-                val modelFile = File(context.filesDir, MODEL_FILE_NAME)
-                if (modelFile.exists()) {
-                    onProgress("Model already downloaded")
-                    return@withContext true
-                }
-                downloadModel(modelFile, onProgress)
-                onProgress("Download complete!")
-                true
-            } catch (e: Exception) {
-                onProgress("Error: ${e.localizedMessage}")
-                false
-            }
-        }
-
-    suspend fun repairModel(onProgress: (String) -> Unit): Boolean = withContext(Dispatchers.IO) {
-        try {
-            onProgress("Deleting old model...")
-            deleteModel()
-            downloadModelOnly(onProgress)
-        } catch (e: Exception) {
-            onProgress("Error: ${e.localizedMessage}")
-            false
-        }
-    }
-
-    private fun downloadModel(targetFile: File, onProgress: (String) -> Unit) {
-        val statFs = android.os.StatFs(context.filesDir.absolutePath)
-        val availableSpace = statFs.availableBlocksLong * statFs.blockSizeLong
-        if (availableSpace < 2L * 1024 * 1024 * 1024) {
-            throw Exception("Insufficient storage space. At least 2GB of free space is required to download the AI model.")
-        }
-
-        val tempFile = File(targetFile.parent, "${targetFile.name}.tmp")
-        try {
-            URL(MODEL_URL).openConnection().apply {
-                connectTimeout = 15000
-                readTimeout = 0 // 0 prevents timeout on large model downloads
-            }.let { connection ->
-                val totalBytes = connection.contentLengthLong
-                connection.getInputStream().use { input ->
-                    tempFile.outputStream().use { output ->
-                        val buffer = ByteArray(8 * 1024)
-                        var bytesRead: Int
-                        var totalRead = 0L
-                        var lastProgressUpdate = 0L
-
-                        while (input.read(buffer).also { bytesRead = it } != -1) {
-                            output.write(buffer, 0, bytesRead)
-                            totalRead += bytesRead
-
-                            val currentTime = System.currentTimeMillis()
-                            if (currentTime - lastProgressUpdate > 500) { // Update every 500ms
-                                val percent =
-                                    if (totalBytes > 0) (totalRead * 100 / totalBytes) else -1
-                                val progressMsg =
-                                    if (percent >= 0) "Downloading: $percent%" else "Downloading..."
-                                onProgress(progressMsg)
-                                lastProgressUpdate = currentTime
-                            }
-                        }
-                    }
-                }
-            }
-            if (!tempFile.renameTo(targetFile)) {
-                throw Exception("Failed to save model file")
-            }
-        } finally {
-            if (tempFile.exists()) tempFile.delete()
-        }
+    private suspend fun isRecorded(email: GmailMessage, found: Found.Payment): Boolean {
+        val transaction = found.transaction
+        val dao = database.transactionDao()
+        return database.processedEmailDao().countQueued(email.id!!) > 0 ||
+            dao.checkDuplicate(
+                transaction.date,
+                transaction.amount,
+                transaction.bodyHash,
+                TransactionApproval.DEDUP_WINDOW_MS
+            ) > 0 ||
+            dao.countSmsMatches(transaction.date, transaction.amount, SMS_MATCH_WINDOW_MS) > 0 ||
+            (found.reference != null &&
+                dao.countWithReference(found.reference, transaction.amount) > 0)
     }
 }

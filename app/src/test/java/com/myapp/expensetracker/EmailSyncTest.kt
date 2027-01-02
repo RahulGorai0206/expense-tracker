@@ -33,20 +33,6 @@ class EmailSyncTest {
     }
 
     @Test
-    fun `the model's answer gives direction and category only`() {
-        assertEquals(
-            LazySyncManager.Answer(isDebit = true, category = "Dining"),
-            LazySyncManager.parseAnswer("TYPE: DEBIT, CATEGORY: dining")
-        )
-        assertEquals(
-            LazySyncManager.Answer(isDebit = false, category = "Other"),
-            LazySyncManager.parseAnswer("TYPE: CREDIT\nCATEGORY: Aliens")
-        )
-        assertEquals(null, LazySyncManager.parseAnswer("INVALID (not a DEBIT)"))
-        assertEquals(null, LazySyncManager.parseAnswer("I'm not sure"))
-    }
-
-    @Test
     fun `sender names lose the address`() {
         assertEquals("My Bank Alerts", EmailSync.senderName("\"My Bank Alerts\" <alerts@bank.example>"))
         assertEquals("alerts@bank.example", EmailSync.senderName("<alerts@bank.example>"))

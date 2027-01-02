@@ -88,7 +88,7 @@ android {
     buildTypes {
         release {
             // Requires app/proguard-rules.pro to keep everything reached by
-            // reflection — Gson models, WorkManager workers, MediaPipe JNI,
+            // reflection — Gson models, WorkManager workers, LiteRT JNI,
             // ML Kit and Fused Location. Without those, the app compiles and
             // installs fine but silently loses SMS detection, GPS and the AI.
             isMinifyEnabled = true
@@ -232,7 +232,10 @@ dependencies {
     implementation(libs.retrofit)
     implementation(libs.retrofit.gson)
     implementation(libs.okhttp.logging)
-    implementation(libs.mediapipe.genai)
+    // litert-ynnpack, not litert: the same runtime, and the one LiteRT-LM is built
+    // against. Having both fails the build with duplicate classes.
+    implementation(libs.litert)
+    implementation(libs.litertlm)
 
     // Supplies app/src/release/generated/baselineProfiles/
     baselineProfile(project(":baselineprofile"))

@@ -21,31 +21,54 @@ import androidx.compose.ui.unit.dp
 import com.google.android.gms.location.LocationServices
 import com.myapp.expensetracker.AppDatabase
 import com.myapp.expensetracker.CloudSettingsBackupManager
+import com.myapp.expensetracker.PaymentDraft
 import com.myapp.expensetracker.Transaction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
 import java.time.LocalDate
+import java.time.ZoneId
 
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
 fun ManualTransactionBottomSheet(
     onDismiss: () -> Unit,
-    onTransactionSaved: () -> Unit
+    onTransactionSaved: () -> Unit,
+    /** Found in a shared image, for the user to check. */
+    draft: PaymentDraft? = null
 ) {
     val context = LocalContext.current
     val scope = rememberCoroutineScope()
     val fusedLocationClient = remember { LocationServices.getFusedLocationProviderClient(context) }
 
-    var amount by remember { mutableStateOf("") }
-    var merchant by remember { mutableStateOf("") }
-    var category by remember { mutableStateOf("Other") }
-    var body by remember { mutableStateOf("") }
+    var amount by remember {
+        mutableStateOf(draft?.amount?.toBigDecimal()?.stripTrailingZeros()?.toPlainString().orEmpty())
+    }
+    var merchant by remember { mutableStateOf(draft?.payee.orEmpty()) }
+    var category by remember { mutableStateOf(draft?.category ?: "Other") }
+    var body by remember {
+        mutableStateOf(draft?.reference?.let { "UPI ref $it" }.orEmpty())
+    }
     var location by remember { mutableStateOf<Location?>(null) }
     var isCapturingLocation by remember { mutableStateOf(false) }
-    var isDebit by remember { mutableStateOf(true) }
+    var isDebit by remember { mutableStateOf(draft?.isDebit ?: true) }
     var selectedTag by remember { mutableStateOf("") }
-    var date by remember { mutableStateOf(LocalDate.now()) }
+    var date by remember { mutableStateOf(draft?.date ?: LocalDate.now()) }
+    var alreadyRecorded by remember { mutableStateOf<String?>(null) }
+
+    if (draft != null) {
+        LaunchedEffect(amount, date) {
+            val value = amount.toDoubleOrNull()
+            alreadyRecorded = value?.let {
+                val zone = ZoneId.systemDefault()
+                AppDatabase.getDatabase(context).transactionDao().findSameAmount(
+                    amount = it,
+                    from = date.atStartOfDay(zone).toInstant().toEpochMilli(),
+                    until = date.plusDays(1).atStartOfDay(zone).toInstant().toEpochMilli()
+                )?.sender
+            }
+        }
+    }
 
     val savedTags = remember {
         CloudSettingsBackupManager.getSavedTags(context)
@@ -66,10 +89,29 @@ fun ManualTransactionBottomSheet(
             verticalArrangement = Arrangement.spacedBy(16.dp)
         ) {
             Text(
-                "Manual Log",
+                if (draft == null) "Manual Log" else "Check and save",
                 style = MaterialTheme.typography.headlineMedium,
                 fontWeight = FontWeight.Bold
             )
+
+            val warnings = listOfNotNull(
+                draft?.problem,
+                alreadyRecorded?.let { "You already have this amount on this day: $it." }
+            )
+            if (warnings.isNotEmpty()) {
+                Surface(
+                    color = MaterialTheme.colorScheme.errorContainer,
+                    contentColor = MaterialTheme.colorScheme.onErrorContainer,
+                    shape = MaterialTheme.shapes.medium,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        warnings.joinToString("\n"),
+                        style = MaterialTheme.typography.bodyMedium,
+                        modifier = Modifier.padding(16.dp)
+                    )
+                }
+            }
 
             OutlinedTextField(
                 value = amount,
@@ -218,7 +260,11 @@ fun ManualTransactionBottomSheet(
                                 amount = if (isDebit) -doubleAmount else doubleAmount,
                                 sender = merchant,
                                 body = body,
-                                date = TransactionDate.timestamp(date),
+                                // The time in the image, unless the day was changed.
+                                date = draft?.time?.takeIf { date == draft.date }?.let {
+                                    TransactionDate.timestamp(date, it.atDate(date).atZone(ZoneId.systemDefault()))
+                                        .coerceAtMost(System.currentTimeMillis())
+                                } ?: TransactionDate.timestamp(date),
                                 category = category,
                                 tag = selectedTag.trim(),
                                 type = "manual",

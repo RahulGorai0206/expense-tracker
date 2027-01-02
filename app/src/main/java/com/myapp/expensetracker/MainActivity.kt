@@ -1,5 +1,8 @@
 package com.myapp.expensetracker
 
+import android.content.ContentResolver
+import android.content.Intent
+import android.net.Uri
 import android.content.Context
 import android.os.Bundle
 import androidx.activity.ComponentActivity
@@ -62,8 +65,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myapp.expensetracker.ui.components.SharedImageSheet
 import com.myapp.expensetracker.ui.screens.*
 import com.myapp.expensetracker.ui.theme.LedgerTheme
+import androidx.core.content.IntentCompat
 import androidx.core.content.edit
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -82,6 +87,8 @@ class MainActivity : FragmentActivity() {
         enableEdgeToEdge()
         
         GoogleSheetsLogger.init(this)
+        // Not when the activity is being recreated: the image was handled already.
+        if (savedInstanceState == null) receiveSharedImage(intent)
 
         setContent {
             val context = LocalContext.current
@@ -257,6 +264,26 @@ class MainActivity : FragmentActivity() {
             }
         }
     }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        receiveSharedImage(intent)
+    }
+
+    private fun receiveSharedImage(intent: Intent) {
+        // Reopening from Recents delivers the original share a second time.
+        val fromRecents = intent.flags and Intent.FLAG_ACTIVITY_LAUNCHED_FROM_HISTORY != 0
+        if (intent.action != Intent.ACTION_SEND || fromRecents) return
+        val image = IntentCompat.getParcelableExtra(intent, Intent.EXTRA_STREAM, Uri::class.java)
+        // Any app can send this. A file path could point at our own private files,
+        // and so could a link to our own provider.
+        if (image?.scheme == ContentResolver.SCHEME_CONTENT &&
+            image.authority?.startsWith(packageName) != true
+        ) {
+            SharedImage.pending.value = image
+        }
+    }
 }
 
 @Composable
@@ -333,6 +360,11 @@ private fun MainAppContent(
         onDispose {
             lifecycleOwner.lifecycle.removeObserver(observer)
         }
+    }
+
+    val sharedImage by SharedImage.pending.collectAsState()
+    sharedImage?.let { image ->
+        SharedImageSheet(image, onDismiss = { SharedImage.pending.compareAndSet(image, null) })
     }
 
     var selectedTransaction by remember { mutableStateOf<Transaction?>(null) }

@@ -34,7 +34,8 @@
 - [Remote-Updatable Filters](#remote-updatable-filters)
 - [Privacy & Security](#privacy--security)
 - [Analytics & Budgets](#analytics--budgets)
-- [AI Smart Sync (Lazy Sync)](#ai-smart-sync-lazy-sync)
+- [Lazy Sync](#lazy-sync)
+- [Adding Payments from Images](#adding-payments-from-images)
 - [Cloud Sync — Google Sheets](#cloud-sync--google-sheets)
   - [Sync Architecture](#sync-architecture)
   - [Apps Script Backend](#apps-script-backend)
@@ -74,7 +75,8 @@ dark/light theme system.
 | 📧 **Automatic Email Tracking**   | Reads new bank emails under a Gmail label you choose, about every 30 minutes, through your own Apps Script ([setup](docs/email-source.md)) |
 | 📊 **Advanced Analytics**         | Dedicated Analytics dashboard featuring 6-month bar charts, category breakdown donut charts, and dynamic daily average calculations across custom time ranges                                     |
 | 📅 **Historical Budgets**         | Persistent monthly budget history stored in Room DB, with an interactive bottom sheet for editing and reactive UI progress indicators                                                             |
-| 🧠 **AI Smart Sync (Lazy Sync)**  | Scans older bank emails. On-device AI (Gemma 2B) settles direction and category when the rules can't; it never supplies an amount |
+| 🧠 **Lazy Sync**                  | Scans older bank emails with the same rules as regular checks. On-device AI (Qwen3 0.6B) can suggest categories; it never decides an amount or direction |
+| 📸 **Add from an Image**         | Share a payment screenshot or bill to the app. PP-OCRv5 reads it on the phone and fills in the add form for you to check |
 | 🧩 **Glance App Widget**          | Material 3 widget with real-time updates; auto-refreshes whenever app is backgrounded or minimized; supports monthly budget logic                                                                 |
 | 🤖 **ML Kit Extraction**          | Google ML Kit finds amounts on the device; the detection rules add any it misses and pick which one is the payment |
 | 🛡️ **Robust Deduplication**      | Gmail message ids, bank reference numbers and time windows stop a payment being recorded twice |
@@ -83,7 +85,7 @@ dark/light theme system.
 | 📍 **Location Tagging**           | Optionally save where you were when adding a transaction yourself |
 | 🔔 **30-Second Accept/Deny**      | Rich notification with Accept/Deny actions; auto-accepts on timeout                                                                                                                               |
 | ☁️ **Google Sheets Cloud Sync**   | Full CRUD sync via Google Apps Script with API key auth                                                                                                    |
-| 🛠️ **AI Model Management**       | Dedicated section to download, repair, or delete the 1.2GB Gemma model with real-time percentage-based progress tracking                                                                          |
+| 🛠️ **AI Model Management**       | Download or delete each on-device model. Downloads resume after an interruption and are verified before use |
 | 🌙 **Premium Theme System**       | Follow system theme or manually toggle Premium Dark Mode (deep blacks)                                                                                                                            |
 | 🔄 **Intelligent Navigation**     | Refined back-gesture logic: Detail → Previous Page, History/Settings → Home, Home → Exit                                                                                                          |
 | 🔄 **Offline-First Architecture** | Local Room DB as source of truth (schema v14); background cloud sync with retry for failed uploads                                                                                                        |
@@ -241,7 +243,12 @@ ExpenseTracker/
 │               ├── MlKitMoneyFinder.kt     # Finds amounts with ML Kit
 │               ├── ProcessedEmail.kt        # Emails already handled + DAO
 │               ├── BootReceiver.kt          # BroadcastReceiver — Recovers unanswered transactions after a reboot
-│               ├── LazySyncManager.kt       # Scans older emails, with Gemma 2B for unclear ones
+│               ├── LazySyncManager.kt       # Scans older emails
+│               ├── AiModel.kt               # Downloadable models: URLs, sizes, checksums
+│               ├── PaymentImageReader.kt    # Shared image → payment details
+│               ├── TextRecognizer.kt        # Image → text with PP-OCRv5
+│               ├── PaymentTextParser.kt     # Text → amount, payee, date
+│               ├── PaymentAssistant.kt      # Small questions for Qwen3 0.6B
 │               ├── TransactionText.kt       # Keyword matching and categories
 │               ├── TransactionApproval.kt   # Shared approve/deny/timeout pipeline + recovery
                ├── NotificationReceiver.kt  # Handles Accept/Deny/Timeout notification actions
@@ -253,7 +260,8 @@ ExpenseTracker/
 │               │   ├── SheetsSyncWorker.kt  # Background cloud sync
 │               │   ├── WidgetUpdateWorker.kt# Triggers homescreen widget refresh
 │               │   ├── EmailSyncWorker.kt   # Regular and on-demand email checks
-│               │   ├── LazySyncWorker.kt    # Expedited worker for Gemma 2B execution
+│               │   ├── LazySyncWorker.kt    # Runs Lazy Sync in the background
+│               │   ├── ModelDownloadWorker.kt # Resumable model downloads
 │               │   └── UpdateCheckWorker.kt # Daily 6 PM IST GitHub release checker
 │               │
 │               ├── ── Cloud Sync & Updates ──
@@ -501,17 +509,31 @@ The **Monthly Budget** system is backed by a dedicated Room table (`monthly_budg
 users to have different budgets for different months. The UI provides smart preset suggestions based
 on previous spending behavior, making budgeting interactive and intuitive.
 
-## AI Smart Sync (Lazy Sync)
+## Lazy Sync
 
 Lazy Sync scans older bank emails, from before email tracking was turned on. Pick a date range in
 Settings → AI & Intelligence.
 
 - **Rules first.** The same rules as regular checks read each email. Amounts only ever come from them.
-- **AI for the gaps.** The on-device **Gemma 2B** model decides direction or category when the rules
-  can't tell.
+- **Nothing is guessed.** If it isn't clear whether money went in or out, the email is listed under
+  Transaction Source → Emails we couldn't read.
+- **Optional AI.** If Qwen3 0.6B is downloaded, it suggests a category when the rules don't know the shop.
 - **No repeats.** Anything already recorded is skipped, including payments older versions of the app
   recorded from SMS and transactions you deleted.
 - Results are added directly, without a notification for each.
+
+## Adding Payments from Images
+
+Share a payment screenshot or a bill to the app from any other app. Everything happens on the phone.
+
+1. **PP-OCRv5** (43 MB, LiteRT) turns the image into text.
+2. **Rules** pick the amount, direction, date, UPI reference and payee.
+3. **Qwen3 0.6B** (347 MB, LiteRT-LM, optional, 64-bit phones only) fills in what the rules can't. Its
+   answers only count if the image contains them.
+4. The add form opens, filled in, for you to check and save.
+
+Models are downloaded from Hugging Face, pinned to one revision and verified by checksum. To host them
+elsewhere, change the URLs in `AiModel.kt`.
 
 ---
 

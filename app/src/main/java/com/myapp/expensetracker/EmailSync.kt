@@ -108,7 +108,9 @@ object EmailSync {
                 val creditNotWanted =
                     result.amount > 0 && prefs.getBoolean("track_only_debits", false)
                 val alreadyReported = result.reference != null &&
-                        dao.countSamePayment(result.reference, result.amount) > 0
+                        (dao.countSamePayment(result.reference, result.amount) > 0 ||
+                                AppDatabase.getDatabase(context).transactionDao()
+                                    .countWithReference(result.reference, result.amount) > 0)
                 if (creditNotWanted || alreadyReported) {
                     dao.upsert(ignored)
                     return false

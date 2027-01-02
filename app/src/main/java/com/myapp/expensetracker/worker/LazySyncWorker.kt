@@ -127,7 +127,7 @@ class LazySyncWorker(
             "Lazy Sync Progress",
             NotificationManager.IMPORTANCE_LOW
         ).apply {
-            description = "Shows progress while AI scans older bank emails"
+            description = "Shows progress while older bank emails are scanned"
             setShowBadge(false)
         }
         manager.createNotificationChannel(channel)

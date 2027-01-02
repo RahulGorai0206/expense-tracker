@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "version": 5,
-  "releasedAt": "2026-12-30",
-  "notes": "Transactions are read from bank emails only. Removed every SMS rule and moved to format 2, so app versions that still read SMS keep the rules they have instead of loading this file.",
+  "version": 6,
+  "releasedAt": "2027-01-02",
+  "notes": "More Indian shops and services are sorted into categories by name.",
   "creditCardBillPhrases": [
     "total amount due",
     "minimum amount due",
@@ -25,7 +25,15 @@
       "Burger",
       "Pizza",
       "Cafe",
-      "Bake"
+      "Bake",
+      "Dhaba",
+      "Biryani",
+      "Bakery",
+      "Sweets",
+      "Anand Bhavan",
+      "Haldiram",
+      "Domino",
+      "Eatery"
     ],
     "Transport": [
       "Uber",
@@ -38,7 +46,16 @@
       "IRCTC",
       "Railway",
       "Bus",
-      "Rapido"
+      "Rapido",
+      "Namma Yatri",
+      "Redbus",
+      "Indian Oil",
+      "Bharat Petroleum",
+      "Hindustan Petroleum",
+      "Fastag",
+      "Parking",
+      "Indigo Air",
+      "Air India"
     ],
     "Groceries": [
       "Market",
@@ -50,7 +67,14 @@
       "Reliance",
       "Fresh",
       "Vegetable",
-      "Milk"
+      "Milk",
+      "Kirana",
+      "JioMart",
+      "Supermarket",
+      "Dmart",
+      "Instamart",
+      "Provision",
+      "Country Delight"
     ],
     "Shopping": [
       "Shopping",
@@ -62,7 +86,13 @@
       "Ajio",
       "Fashion",
       "Clothing",
-      "Electronics"
+      "Electronics",
+      "Zudio",
+      "Nykaa",
+      "Meesho",
+      "Croma",
+      "Decathlon",
+      "Westside"
     ],
     "Bills": [
       "Bill",
@@ -75,7 +105,14 @@
       "Internet",
       "Broadband",
       "Insurance",
-      "Premium"
+      "Premium",
+      "Airtel",
+      "Jio",
+      "Vodafone",
+      "CESC",
+      "WBSEDCL",
+      "Tata Power",
+      "Fibernet"
     ],
     "Entertainment": [
       "Netflix",
@@ -86,7 +123,12 @@
       "Theater",
       "Prime",
       "Gaming",
-      "Ticket"
+      "Ticket",
+      "BookMyShow",
+      "PVR",
+      "INOX",
+      "SonyLIV",
+      "Steam Games"
     ],
     "Health": [
       "Pharmacy",
@@ -96,7 +138,16 @@
       "Apollo",
       "Doctor",
       "Gym",
-      "Fitness"
+      "Fitness",
+      "Medicals",
+      "Medicine",
+      "Chemist",
+      "Diagnostic",
+      "Path Labs",
+      "MedPlus",
+      "1mg",
+      "Pharmeasy",
+      "Dental"
     ]
   },
   "email": {

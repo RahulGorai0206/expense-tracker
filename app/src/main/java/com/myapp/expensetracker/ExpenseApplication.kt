@@ -48,6 +48,8 @@ class ExpenseApplication : Application() {
             }
         }
 
+        applicationScope.launch { AiModel.removeLegacy(this@ExpenseApplication) }
+
         // Clear update status if current version matches stored version
         val sharedPrefs = getSharedPreferences("prefs", android.content.Context.MODE_PRIVATE)
         val latestSha = sharedPrefs.getString("latest_version_sha", "")

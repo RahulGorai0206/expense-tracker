@@ -57,6 +57,23 @@ interface TransactionDao {
     )
     suspend fun countSmsMatches(date: Long, amount: Double, windowMs: Long): Int
 
+    /**
+     * Payments added from a screenshot keep its UPI reference in their text, so
+     * the bank's email about the same one can be recognised. Deleted ones count.
+     */
+    @Query(
+        "SELECT COUNT(id) FROM transactions WHERE ABS(amount - :amount) < 0.001 " +
+                "AND instr(body, :reference) > 0"
+    )
+    suspend fun countWithReference(reference: String, amount: Double): Int
+
+    /** For "already recorded?", when adding a payment by hand or from an image. */
+    @Query(
+        "SELECT * FROM transactions WHERE status != 'deleted' AND ABS(amount - :amount) < 0.001 " +
+                "AND date >= :from AND date < :until ORDER BY date DESC LIMIT 1"
+    )
+    suspend fun findSameAmount(amount: Double, from: Long, until: Long): Transaction?
+
     @Query("SELECT * FROM transactions WHERE id = :id")
     suspend fun getTransactionSync(id: Int): Transaction?
 

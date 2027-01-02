@@ -62,6 +62,7 @@ interface ProcessedEmailDao {
     @Query("DELETE FROM processed_emails WHERE outcome = 'unreadable'")
     suspend fun clearUnreadable()
 
-    @Query("DELETE FROM processed_emails WHERE receivedAt < :before")
+    /** Unreadable ones stay until the user clears them: Lazy Sync lists old emails too. */
+    @Query("DELETE FROM processed_emails WHERE receivedAt < :before AND outcome != 'unreadable'")
     suspend fun deleteOlderThan(before: Long)
 }

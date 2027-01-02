@@ -44,6 +44,7 @@ import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.myapp.expensetracker.AiModel
 import com.myapp.expensetracker.AppDatabase
 import com.myapp.expensetracker.BackupResult
 import com.myapp.expensetracker.BackupScope
@@ -55,7 +56,6 @@ import com.myapp.expensetracker.ExtractionRulesRepository
 import com.myapp.expensetracker.RemoteResource
 import com.myapp.expensetracker.RemoteResourceLoader
 import com.myapp.expensetracker.GoogleSheetsLogger
-import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.R
 import android.content.ComponentName
 import com.myapp.expensetracker.DeployedScript
@@ -63,6 +63,7 @@ import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ExpenseWidgetReceiver
 import com.myapp.expensetracker.PinnedWidgetReceiver
 import com.myapp.expensetracker.worker.LazySyncWorker
+import com.myapp.expensetracker.worker.ModelDownloadWorker
 import com.myapp.expensetracker.worker.UpdateCheckWorker
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
@@ -90,6 +91,65 @@ import com.myapp.expensetracker.viewmodel.HomeViewModel
 import org.koin.androidx.compose.koinViewModel
 import org.koin.compose.koinInject
 import com.myapp.expensetracker.AppUserStore
+
+/** One downloadable model: tap to download, or to delete once it's there. */
+@Composable
+private fun AiModelSetting(model: AiModel, purpose: String) {
+    val context = LocalContext.current
+    val download by remember(model) { ModelDownloadWorker.observe(context, model) }
+        .collectAsState(initial = ModelDownloadWorker.State.Idle)
+    var deletions by remember { mutableIntStateOf(0) }
+    val installed = remember(download, deletions) { model.isInstalled(context) }
+    val busy = download is ModelDownloadWorker.State.Running ||
+        download is ModelDownloadWorker.State.Waiting
+    var confirmDelete by remember { mutableStateOf(false) }
+
+    if (confirmDelete) {
+        AlertDialog(
+            onDismissRequest = { confirmDelete = false },
+            title = { Text("Delete ${model.title}?", fontWeight = FontWeight.Black) },
+            text = { Text("This frees up ${model.sizeLabel}. You can download it again any time.") },
+            confirmButton = {
+                Button(onClick = {
+                    model.delete(context)
+                    deletions++
+                    confirmDelete = false
+                }) { Text("Delete") }
+            },
+            dismissButton = {
+                TextButton(onClick = { confirmDelete = false }) { Text("Cancel") }
+            },
+            shape = RoundedCornerShape(28.dp),
+            containerColor = MaterialTheme.colorScheme.surfaceContainerHigh
+        )
+    }
+
+    SettingsItem(
+        title = model.title,
+        subtitle = when (val state = download) {
+            is ModelDownloadWorker.State.Running ->
+                "Downloading: ${state.percent}% of ${model.sizeLabel}. Tap to stop."
+
+            ModelDownloadWorker.State.Waiting -> "Waiting for internet. Tap to stop."
+            else -> when {
+                !model.isSupported -> "Not available on 32-bit phones"
+                installed -> "$purpose • Downloaded, tap to delete"
+                state is ModelDownloadWorker.State.Failed -> "${state.reason} Tap to retry."
+                else -> "$purpose • Tap to download ${model.sizeLabel}"
+            }
+        },
+        icon = if (installed) Icons.Default.CheckCircle else Icons.Default.FileDownload,
+        iconColor = if (installed) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+        onClick = {
+            when {
+                !model.isSupported -> Unit
+                busy -> ModelDownloadWorker.cancel(context, model)
+                installed -> confirmDelete = true
+                else -> ModelDownloadWorker.start(context, model)
+            }
+        }
+    )
+}
 
 @Composable
 fun SettingsItem(
@@ -587,11 +647,6 @@ fun SettingsScreen(
     var isCloudExpanded by remember { mutableStateOf(false) }
     var isTestingConnection by remember { mutableStateOf(false) }
 
-    val lazySyncManager = remember { LazySyncManager(context) }
-    var isModelDownloaded by remember { mutableStateOf(lazySyncManager.isModelDownloaded()) }
-    var isDownloadingModel by remember { mutableStateOf(false) }
-    var modelDownloadProgress by remember { mutableStateOf("") }
-
     var showLazySyncDialog by remember { mutableStateOf(false) }
     var showLazySyncStartedDialog by remember { mutableStateOf(false) }
     var isLazySyncing by remember { mutableStateOf(false) }
@@ -779,7 +834,7 @@ fun SettingsScreen(
             ) {
                 Column(modifier = Modifier.padding(24.dp)) {
                     Text(
-                        "Lazy Sync (AI Powered)",
+                        "Lazy Sync",
                         fontWeight = FontWeight.Black,
                         style = MaterialTheme.typography.titleLarge
                     )
@@ -860,7 +915,7 @@ fun SettingsScreen(
             onDismissRequest = { showLazySyncStartedDialog = false },
             title = { Text("Lazy Sync started", fontWeight = FontWeight.Black) },
             text = {
-                Text("AI is scanning your messages in the background. You can close this window or minimize the app; progress will stay visible in the notification shade.")
+                Text("Your older emails are being scanned in the background. You can close this window or minimize the app; progress will stay visible in the notification shade.")
             },
             confirmButton = {
                 Button(
@@ -1298,23 +1353,20 @@ fun SettingsScreen(
             SettingsCategory("AI & INTELLIGENCE") {
                 SettingsItem(
                     title = "Lazy Sync (Historical)",
-                    subtitle = "Scan older bank emails using AI",
+                    subtitle = "Scan older bank emails for missed payments",
                     icon = Icons.Default.AutoFixHigh,
-                    iconColor = if (isModelDownloaded && sourceState.isOn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
+                    iconColor = if (sourceState.isOn) MaterialTheme.colorScheme.tertiary else MaterialTheme.colorScheme.onSurfaceVariant.copy(
                         alpha = 0.5f
                     ),
                     onClick = {
-                        if (!sourceState.isOn) {
+                        if (sourceState.isOn) {
+                            showLazySyncDialog = true
+                        } else {
                             Toast.makeText(
                                 context,
                                 "Choose a Gmail label first",
                                 Toast.LENGTH_SHORT
                             ).show()
-                        } else if (isModelDownloaded) {
-                            showLazySyncDialog = true
-                        } else {
-                            Toast.makeText(context, "Download AI model first", Toast.LENGTH_SHORT)
-                                .show()
                         }
                     }
                 )
@@ -1324,70 +1376,14 @@ fun SettingsScreen(
                     color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
                 )
 
-                SettingsItem(
-                    title = "Download AI Model",
-                    subtitle = when {
-                        isDownloadingModel -> modelDownloadProgress
-                        isModelDownloaded -> "Gemma 2B Model • 1.2 GB (Downloaded)"
-                        else -> "Download Gemma 2B (approx. 1.2 GB)"
-                    },
-                    icon = if (isModelDownloaded) Icons.Default.CheckCircle else Icons.Default.FileDownload,
-                    iconColor = if (isModelDownloaded) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
-                    onClick = {
-                        if (!isModelDownloaded && !isDownloadingModel) {
-                            isDownloadingModel = true
-                            scope.launch {
-                                val success = lazySyncManager.downloadModelOnly { progress ->
-                                    modelDownloadProgress = progress
-                                }
-                                isModelDownloaded = lazySyncManager.isModelDownloaded()
-                                isDownloadingModel = false
-                                if (!success) {
-                                    Toast.makeText(context, "Download failed", Toast.LENGTH_SHORT)
-                                        .show()
-                                }
-                            }
-                        }
-                    }
+                AiModelSetting(
+                    model = AiModel.TEXT_READER,
+                    purpose = "Share a payment screenshot or bill to add it"
                 )
-
-                if (isModelDownloaded && !isDownloadingModel) {
-                    SettingsItem(
-                        title = "Repair AI Model",
-                        subtitle = "Delete and redownload model",
-                        icon = Icons.Default.Build,
-                        iconColor = MaterialTheme.colorScheme.secondary,
-                        onClick = {
-                            isDownloadingModel = true
-                            scope.launch {
-                                val success = lazySyncManager.repairModel { progress ->
-                                    modelDownloadProgress = progress
-                                }
-                                isModelDownloaded = lazySyncManager.isModelDownloaded()
-                                isDownloadingModel = false
-                                if (success) {
-                                    Toast.makeText(context, "Repair complete", Toast.LENGTH_SHORT)
-                                        .show()
-                                } else {
-                                    Toast.makeText(context, "Repair failed", Toast.LENGTH_SHORT).show()
-                                }
-                            }
-                        }
-                    )
-
-                    SettingsItem(
-                        title = "Delete AI Model",
-                        subtitle = "Free up 1.2 GB of storage",
-                        icon = Icons.Default.Delete,
-                        iconColor = MaterialTheme.colorScheme.error,
-                        onClick = {
-                            if (lazySyncManager.deleteModel()) {
-                                isModelDownloaded = false
-                                Toast.makeText(context, "AI Model deleted", Toast.LENGTH_SHORT).show()
-                            }
-                        }
-                    )
-                }
+                AiModelSetting(
+                    model = AiModel.ASSISTANT,
+                    purpose = "Suggests categories and finds shop names on bills"
+                )
             }
         }
 

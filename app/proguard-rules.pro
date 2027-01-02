@@ -121,12 +121,12 @@
 -keep class com.google.android.gms.internal.mlkit_** { *; }
 -dontwarn com.google.mlkit.**
 
-# ── MediaPipe GenAI (Gemma on-device inference) ─────────────────────────────
+# ── LiteRT and LiteRT-LM (image text reader, Qwen assistant) ────────────────
 # Pure JNI: the native layer looks these up by name, so obfuscation breaks the
-# AI Lazy Sync at runtime with no compile-time warning.
--keep class com.google.mediapipe.** { *; }
+# models at runtime with no compile-time warning.
+-keep class com.google.ai.edge.litert.** { *; }
+-keep class com.google.ai.edge.litertlm.** { *; }
 -keepclasseswithmembernames class * { native <methods>; }
--dontwarn com.google.mediapipe.**
 -dontwarn com.google.protobuf.**
 
 # ── Play Services (Fused Location — GPS capture) ────────────────────────────

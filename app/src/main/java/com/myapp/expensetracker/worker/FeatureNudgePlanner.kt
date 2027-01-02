@@ -101,8 +101,8 @@ object FeatureNudgePlanner {
                     featureCandidate(
                         id = "ai_lazy_sync",
                         notificationId = 3105,
-                        title = "Try AI Lazy Sync",
-                        text = "Download the local AI model to scan older bank emails for missed expenses.",
+                        title = "Sort payments with on-device AI",
+                        text = "Download the AI model in Settings to get category suggestions, all on your phone.",
                         targetArea = "settings_ai_lazy_sync"
                     )
                 )

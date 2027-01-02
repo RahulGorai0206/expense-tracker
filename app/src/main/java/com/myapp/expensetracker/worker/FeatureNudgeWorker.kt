@@ -24,7 +24,7 @@ import com.myapp.expensetracker.AppDatabase
 import com.myapp.expensetracker.DailyBudgetWidgetReceiver
 import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ExpenseWidgetReceiver
-import com.myapp.expensetracker.LazySyncManager
+import com.myapp.expensetracker.AiModel
 import com.myapp.expensetracker.MainActivity
 import com.myapp.expensetracker.R
 import java.text.SimpleDateFormat
@@ -86,7 +86,8 @@ class FeatureNudgeWorker(
             hasBudget = budget > 0.0,
             cloudSyncConfigured = scriptUrl.isNotBlank() && apiKey.isNotBlank(),
             emailTrackingEnabled = EmailSource.current(applicationContext).isOn,
-            aiModelDownloaded = LazySyncManager(applicationContext).isModelDownloaded(),
+            aiModelDownloaded = !AiModel.ASSISTANT.isSupported ||
+                AiModel.ASSISTANT.isInstalled(applicationContext),
             homeWidgetPinned = hasHomeWidget(applicationContext),
             transactionCount = transactionCount
         )
