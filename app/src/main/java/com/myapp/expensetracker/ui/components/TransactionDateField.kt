@@ -23,6 +23,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.semantics.Role
 import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
 import java.time.ZoneOffset
 import java.time.ZonedDateTime
 import java.time.format.DateTimeFormatter
@@ -101,6 +102,20 @@ internal object TransactionDate {
      */
     fun timestamp(date: LocalDate, now: ZonedDateTime = ZonedDateTime.now()): Long =
         date.atTime(now.toLocalTime()).atZone(now.zone).toInstant().toEpochMilli()
+
+    fun dateOf(timestamp: Long, zone: ZoneId = ZoneId.systemDefault()): LocalDate =
+        Instant.ofEpochMilli(timestamp).atZone(zone).toLocalDate()
+
+    /**
+     * An existing transaction moved to [date], keeping its time of day. Left
+     * exactly as it was when the day hasn't changed, and never in the future:
+     * moving yesterday's 9 pm to this morning gives now instead.
+     */
+    fun moved(original: Long, date: LocalDate, now: ZonedDateTime = ZonedDateTime.now()): Long {
+        if (dateOf(original, now.zone) == date) return original
+        val time = Instant.ofEpochMilli(original).atZone(now.zone)
+        return timestamp(date, time).coerceAtMost(now.toInstant().toEpochMilli())
+    }
 
     fun label(date: LocalDate, today: LocalDate): String = when (date) {
         today -> "Today"

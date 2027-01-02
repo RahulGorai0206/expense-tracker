@@ -41,6 +41,8 @@ import com.myapp.expensetracker.AppDatabase
 import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.Transaction
 import com.myapp.expensetracker.ui.components.TRANSACTION_CATEGORIES
+import com.myapp.expensetracker.ui.components.TransactionDate
+import com.myapp.expensetracker.ui.components.TransactionDateField
 import com.myapp.expensetracker.ui.components.getCategoryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -498,6 +500,7 @@ fun EditTransactionDialog(
     var category by remember { mutableStateOf(transaction.category) }
     var tagText by remember { mutableStateOf(transaction.tag) }
     var isDebit by remember { mutableStateOf(transaction.amount < 0) }
+    var date by remember { mutableStateOf(TransactionDate.dateOf(transaction.date)) }
     val context = LocalContext.current
 
     val savedTags = remember {
@@ -547,6 +550,8 @@ fun EditTransactionDialog(
                         modifier = Modifier.fillMaxWidth(),
                         leadingIcon = { Icon(Icons.Default.Store, null) }
                     )
+
+                    TransactionDateField(date = date, onDateChange = { date = it })
 
                     OutlinedTextField(
                         value = bodyText,
@@ -681,6 +686,11 @@ fun EditTransactionDialog(
                                 amount = if (isDebit) -abs(newAmount) else abs(newAmount),
                                 sender = if (isManual) senderText else transaction.sender,
                                 body = if (isManual) bodyText else transaction.body,
+                                date = if (isManual) {
+                                    TransactionDate.moved(transaction.date, date)
+                                } else {
+                                    transaction.date
+                                },
                                 category = category,
                                 tag = tagText.trim()
                             )
