@@ -35,6 +35,13 @@ object PaymentTextParser {
     private val marked = Regex("""$RUPEE\s*($NUMBER)(?![\d])""", RegexOption.IGNORE_CASE)
     private val number = Regex("""(?<![\w.,/:\-])($NUMBER)(?![\w/:%\-]|[.,]\d)""")
 
+    /**
+     * An amount alone on its line. Google Pay's small raised ₹ is read as almost
+     * anything ("<4,000", "q4,000") or not at all, so group 1 is any one
+     * character that isn't a quantity, a sign or another currency.
+     */
+    private val alone = Regex("""^([^\d\sx×*#+\-$€£])?\s?($NUMBER)$""", RegexOption.IGNORE_CASE)
+
     /** Most specific first: a bill has a subtotal and taxes as well as its total. */
     private val totalLabels = listOf(
         "grand total", "total amount paid", "total paid", "amount paid", "net payable",
@@ -65,6 +72,9 @@ object PaymentTextParser {
         RegexOption.IGNORE_CASE
     )
 
+    /** The space after it is sometimes lost: "ToSURAJ STORES". Not "TOTAL". */
+    private val joinedLabel = Regex("""^(To|From)(?=\p{Lu})""")
+
     private val failed = Regex(
         """\b(?:failed|declined|unsuccessful|cancelled)\b""", RegexOption.IGNORE_CASE
     )
@@ -82,7 +92,9 @@ object PaymentTextParser {
     )
 
     fun parse(text: String, userName: String = "", today: LocalDate = LocalDate.now()): PaymentDraft {
-        val lines = text.lines().map { it.trim() }.filter { it.isNotEmpty() }
+        val lines = text.lines()
+            .map { it.trim().replace(joinedLabel, "$1 ") }
+            .filter { it.isNotEmpty() }
         val isDebit = !isMoneyIn(lines)
         val (date, time) = findDate(lines, today)
         return PaymentDraft(
@@ -130,9 +142,31 @@ object PaymentTextParser {
             lines.getOrNull(at + 1)?.takeIf { it.none(Char::isLetter) || marked.containsMatchIn(it) }
                 ?.let { amountsIn(it).firstOrNull() }?.let { return it }
         }
-        return lines.filterNot { notPaid.containsMatchIn(it) }
-            .firstNotNullOfOrNull { marked.find(it)?.groupValues?.get(1)?.let(::toAmount) }
+        return lines.getOrNull(paymentLine(lines))?.let { line ->
+            val digits = marked.find(line)?.groupValues?.get(1)
+                ?: alone.find(line)?.groupValues?.get(2)
+            digits?.let(::toAmount)
+        }
     }
+
+    /** Where the payment's amount is when nothing is labelled as a total, or -1. */
+    private fun paymentLine(lines: List<String>): Int {
+        fun usable(i: Int) = !notPaid.containsMatchIn(lines[i])
+
+        // Right under the name is where payment apps put it, so there it
+        // doesn't need a ₹ at all.
+        val name = lines.indexOfFirst { isNamed(paidTo, it) || isNamed(receivedFrom, it) }
+        if (name >= 0 && name + 1 < lines.size && usable(name + 1) && alone.matches(lines[name + 1])) {
+            return name + 1
+        }
+        val withSign = lines.indices.firstOrNull { usable(it) && marked.containsMatchIn(lines[it]) }
+        return withSign ?: lines.indices.firstOrNull {
+            usable(it) && alone.find(lines[it])?.groups?.get(1) != null
+        } ?: -1
+    }
+
+    private fun isNamed(label: Regex, line: String) =
+        label.find(line)?.groupValues?.get(1)?.any(Char::isLetter) == true
 
     private fun amountsIn(line: String): List<Double> {
         val withSign = marked.findAll(line).mapNotNull { toAmount(it.groupValues[1]) }.toList()
@@ -148,8 +182,7 @@ object PaymentTextParser {
         if (lines.any { line -> moneyIn.any { it.containsMatchIn(line) } }) return true
         // Google Pay puts "From Amit" above the amount for money in, "To Amit"
         // for money out. Below the amount, both appear either way.
-        val amountAt = lines.indexOfFirst { marked.containsMatchIn(it) }
-        val first = lines.take(amountAt.coerceAtLeast(0))
+        val first = lines.take(paymentLine(lines).coerceAtLeast(0))
             .firstOrNull { paidTo.matches(it) || receivedFrom.matches(it) } ?: return false
         return receivedFrom.matches(first)
     }

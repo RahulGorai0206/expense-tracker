@@ -140,6 +140,33 @@ class PaymentTextParserTest {
     }
 
     @Test
+    fun `google pay's rupee sign read as something else, or lost`() {
+        for (sign in listOf("<", "q", "=", "≠", ":", "z", "マ", "")) {
+            val paid = parse("T\nTo TARA STORES\n${sign}4,000\nPay again\nCompleted\n2 Jan 2027,4:26pm\nAxis Bank1234")
+            assertEquals("sign '$sign'", 4000.0, paid.amount!!, 0.0)
+            assertTrue(paid.isDebit)
+
+            val received = parse("A\nFrom AMIT SHARMA\n${sign}2,000\nCompleted\nTo:RAHUL G\nFrom:AMIT SHARMA")
+            assertEquals("sign '$sign'", 2000.0, received.amount!!, 0.0)
+            assertEquals("sign '$sign'", false, received.isDebit)
+        }
+    }
+
+    @Test
+    fun `a label joined to the name`() {
+        val draft = parse("ToTARA STORES\n<40\nCompleted")
+        assertEquals("TARA STORES", draft.payee)
+        assertEquals(40.0, draft.amount!!, 0.0)
+        assertEquals(588.0, parse("TOTAL 588.00").amount!!, 0.0)
+    }
+
+    @Test
+    fun `lone numbers that are not amounts`() {
+        // A quantity, an account's last digits, and dollars.
+        assertNull(parse("x4\nTo\nTara Stores\n1234\n$12").amount)
+    }
+
+    @Test
     fun `cashback and balances are not the payment`() {
         assertEquals(85.0, parse("Cashback ₹20\nTo Tea Shop\n₹85\nBalance ₹9,000").amount!!, 0.0)
     }
