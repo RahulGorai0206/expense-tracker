@@ -88,7 +88,7 @@ restored on next launch.
 | `ignoredSubjectPhrases` / `ignoredPhrases` | Email is skipped: OTPs, statements, declined and upcoming payments. |
 | `debitPhrases` / `creditPhrases` | The one nearest the amount decides the direction. |
 | `weakDebitPhrases` | Mean a debit only when nothing from the two lists above is near. |
-| `amountPatterns` | Regexes for the amount, alongside what ML Kit finds. **Group 1 must be the number.** |
+| `amountPatterns` | Regexes for the amount, with the currency before or after the number. **Group 1 must be the number.** |
 | `nonAmountWords`, `nonAmountLookback` | Words that, this many characters before an amount, mark it as a balance or limit. |
 | `merchantLabels` | Labels in table-style emails ("Merchant Name: ..."). |
 | `merchantPatterns` | Regexes tried in order; group 1 is the merchant. |

@@ -115,12 +115,6 @@
 -keep class com.myapp.expensetracker.PinnedWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseApplication { *; }
 
-# ── ML Kit (entity extraction) ──────────────────────────────────────────────
-# Model loading and the native bridge are reflective.
--keep class com.google.mlkit.** { *; }
--keep class com.google.android.gms.internal.mlkit_** { *; }
--dontwarn com.google.mlkit.**
-
 # ── LiteRT and LiteRT-LM (image text reader, Qwen assistant) ────────────────
 # Pure JNI: the native layer looks these up by name, so obfuscation breaks the
 # models at runtime with no compile-time warning.

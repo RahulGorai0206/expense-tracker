@@ -89,7 +89,7 @@ android {
         release {
             // Requires app/proguard-rules.pro to keep everything reached by
             // reflection — Gson models, WorkManager workers, LiteRT JNI,
-            // ML Kit and Fused Location. Without those, the app compiles and
+            // and Fused Location. Without those, the app compiles and
             // installs fine but silently loses SMS detection, GPS and the AI.
             isMinifyEnabled = true
             isShrinkResources = true
@@ -226,7 +226,6 @@ dependencies {
     implementation(libs.room.ktx)
     ksp(libs.room.compiler)
 
-    implementation(libs.mlkit.entity.extraction)
     implementation(libs.play.services.location)
     implementation(libs.kotlinx.coroutines.play.services)
     implementation(libs.retrofit)

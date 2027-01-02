@@ -1,7 +1,6 @@
 package com.myapp.expensetracker
 
 import com.myapp.expensetracker.EmailTransactionParser.Result
-import kotlinx.coroutines.runBlocking
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertNull
 import org.junit.Assert.assertTrue
@@ -16,16 +15,8 @@ class EmailTransactionParserTest {
 
     private val rules = ShippedRules.load().email
 
-    private fun parse(subject: String, body: String) = runBlocking {
+    private fun parse(subject: String, body: String) =
         EmailTransactionParser.parse(subject, body, rules)
-    }
-
-    /** Parses as if ML Kit had pointed out [amounts]. */
-    private fun parseWithMlKit(body: String, vararg amounts: String) = runBlocking {
-        EmailTransactionParser.parse("Alert", body, rules) { text ->
-            amounts.map { text.indexOf(it).let { at -> at until at + it.length } }
-        }
-    }
 
     private fun parsed(subject: String, body: String): Result.Parsed {
         val result = parse(subject, body)
@@ -163,41 +154,42 @@ class EmailTransactionParserTest {
     fun `card bills are skipped only when the setting is on`() {
         val phrases = listOf("card bill")
         val body = "Rs 5,000.00 was debited from your account for your card bill."
-        runBlocking {
-            assertTrue(EmailTransactionParser.parse("Alert", body, rules, false, phrases) is Result.Parsed)
-            assertTrue(EmailTransactionParser.parse("Alert", body, rules, true, phrases) is Result.Ignored)
-        }
+        assertTrue(EmailTransactionParser.parse("Alert", body, rules, false, phrases) is Result.Parsed)
+        assertTrue(EmailTransactionParser.parse("Alert", body, rules, true, phrases) is Result.Ignored)
     }
 
-    // ── ML Kit ───────────────────────────────────────────────────────────────
+    // ── Currency after the number ────────────────────────────────────────────
 
     @Test
-    fun `ml kit finds amounts the patterns don't cover`() {
-        val body = "Your account was debited 1,450.5 rupees at CAFE on 12-12-26."
-        assertTrue(parse("Alert", body) is Result.Unreadable)
-
-        val tx = parseWithMlKit(body, "1,450.5 rupees") as Result.Parsed
+    fun `amounts with the currency after the number`() {
+        val tx = parsed("Alert", "Your account was debited 1,450.5 rupees at CAFE on 12-12-26.")
         assertEquals(-1450.5, tx.amount, 0.0)
         assertEquals("CAFE", tx.merchant)
+        assertEquals(-75.0, parsed("Alert", "Your account was debited 75 INR.").amount, 0.0)
+        assertEquals(-450.0, parsed("Alert", "450/- was debited from your account.").amount, 0.0)
     }
 
     @Test
-    fun `the rules still choose which of ml kit's amounts is the payment`() {
-        val tx = parseWithMlKit(
-            "Available balance 9,000 INR. Your account was debited 75 INR.",
-            "9,000 INR", "75 INR"
-        ) as Result.Parsed
+    fun `a balance with the currency after it is still not the payment`() {
+        val tx = parsed("Alert", "Available balance 9,000 INR. Your account was debited 75 INR.")
         assertEquals(-75.0, tx.amount, 0.0)
     }
 
     @Test
-    fun `foreign amounts ml kit finds are not taken for rupees`() {
-        assertTrue(parseWithMlKit("$12.00 was spent on your card.", "$12.00") is Result.Unreadable)
+    fun `a number before an amount is not taken as one`() {
+        val tx = parsed("Alert", "Your card ending 4521 Rs 899 was debited.")
+        assertEquals(-899.0, tx.amount, 0.0)
+        assertEquals(-500.0, parsed("Alert", "A/c 1234 INR 500.00 debited.").amount, 0.0)
     }
 
     @Test
-    fun `an amount both of them see is counted once, with the right value`() {
-        val tx = parseWithMlKit("Rs 1,23,450.50 was debited.", "Rs 1,23") as Result.Parsed
-        assertEquals(-123450.5, tx.amount, 0.0)
+    fun `an amount marked on both sides keeps its full value`() {
+        assertEquals(-123450.5, parsed("Alert", "Rs 1,23,450.50/- was debited.").amount, 0.0)
+        assertEquals(-450.0, parsed("Alert", "INR 450 rupees was debited.").amount, 0.0)
+    }
+
+    @Test
+    fun `foreign amounts are not taken for rupees`() {
+        assertTrue(parse("Alert", "$12.00 was spent on your card.") is Result.Unreadable)
     }
 }

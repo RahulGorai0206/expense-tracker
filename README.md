@@ -78,7 +78,6 @@ dark/light theme system.
 | 🧠 **Lazy Sync**                  | Scans older bank emails with the same rules as regular checks. On-device AI (Qwen3 0.6B) can suggest categories; it never decides an amount or direction |
 | 📸 **Add from an Image**         | Share a payment screenshot or bill to the app. PP-OCRv5 reads it on the phone and fills in the add form for you to check |
 | 🧩 **Glance App Widget**          | Material 3 widget with real-time updates; auto-refreshes whenever app is backgrounded or minimized; supports monthly budget logic                                                                 |
-| 🤖 **ML Kit Extraction**          | Google ML Kit finds amounts on the device; the detection rules add any it misses and pick which one is the payment |
 | 🛡️ **Robust Deduplication**      | Gmail message ids, bank reference numbers and time windows stop a payment being recorded twice |
 | 💳 **Ignore CC Bills**            | Smart filter and settings toggle to automatically skip credit card statement and due-date alerts                                                                                                  |
 | 🏷️ **AI Chip Tags**              | Clear visual labeling (MANUAL, EMAIL, or AI; AUTOMATED marks older SMS entries) to identify the source of each transaction                                                                                                       |
@@ -110,7 +109,7 @@ dark/light theme system.
 graph TB
     subgraph Android Device
         WORK["EmailSyncWorker<br/>(every ~30 min)"]
-        EXT["EmailTransactionParser<br/>(ML Kit + remote-updatable rules)"]
+        EXT["EmailTransactionParser<br/>(remote-updatable rules)"]
         NOTIF["Notification System<br/>(Accept / Deny / Timeout)"]
         NRCV["NotificationReceiver<br/>(BroadcastReceiver)"]
     end
@@ -240,7 +239,6 @@ ExpenseTracker/
 │               ├── GmailClient.kt           # Reads mail through the user's Apps Script
 │               ├── EmailSync.kt             # Fetch, parse and queue new emails
 │               ├── EmailTransactionParser.kt # Amount, direction, merchant, reference
-│               ├── MlKitMoneyFinder.kt     # Finds amounts with ML Kit
 │               ├── ProcessedEmail.kt        # Emails already handled + DAO
 │               ├── BootReceiver.kt          # BroadcastReceiver — Recovers unanswered transactions after a reboot
 │               ├── LazySyncManager.kt       # Scans older emails

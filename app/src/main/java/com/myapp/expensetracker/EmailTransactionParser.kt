@@ -4,7 +4,7 @@ import kotlin.math.roundToLong
 
 /**
  * Reads a bank's transaction email. Pure text in, result out, so every rule can
- * be unit tested against sample emails. ML Kit is passed in for the same reason.
+ * be unit tested against sample emails.
  *
  * What makes them awkward: footers full of words like "OTP" and "credit card",
  * lines wrapped mid-sentence, and details laid out as tables.
@@ -47,17 +47,12 @@ object EmailTransactionParser {
     private val spaces = Regex("""[ \t\u00A0]+""")
     private val whitespace = Regex("""\s+""")
 
-    /**
-     * @param findMoney where amounts of money are in a text. The app passes
-     * [MlKitMoneyFinder]; the rules' own amount patterns add any it misses.
-     */
-    suspend fun parse(
+    fun parse(
         subject: String,
         body: String,
         rules: EmailRules,
         ignoreCardBills: Boolean = false,
-        cardBillPhrases: List<String> = emptyList(),
-        findMoney: suspend (String) -> List<IntRange> = { emptyList() }
+        cardBillPhrases: List<String> = emptyList()
     ): Result {
         val cleanSubject = clean(subject).replace(whitespace, " ").trim()
         rules.ignoredSubjectPhrases.firstOrNull { it.isIn(cleanSubject) }?.let {
@@ -77,7 +72,7 @@ object EmailTransactionParser {
             }
         }
 
-        val amounts = findAmounts(flat, findMoney(flat), rules)
+        val amounts = findAmounts(flat, rules)
         if (amounts.isEmpty()) {
             val mentionsMovement = (rules.debitPhrases + rules.creditPhrases).any { it.isIn(flat) }
             return if (mentionsMovement) {
@@ -136,32 +131,17 @@ object EmailTransactionParser {
 
     private class Amount(val value: Double, val range: IntRange)
 
-    private val rupeeMarker = Regex("""(?<![a-z])(?:rs|inr|rupees?)(?![a-z])|₹""", RegexOption.IGNORE_CASE)
-    private val number = Regex("""\d+(?:,\d+)*(?:\.\d{1,2})?""")
-
-    /**
-     * [money] marks where ML Kit saw an amount. The digits are read from the
-     * text itself: its own parts turn "450.5" into 450 and 5 hundredths.
-     */
-    private fun findAmounts(
-        text: String,
-        money: List<IntRange>,
-        rules: EmailRules
-    ): List<Amount> {
-        val fromPatterns = rules.amountPatterns
-            .flatMap { it.findAll(text) }
-            .map { it.range to it.groupValues[1] }
-        val fromMlKit = money.mapNotNull { range ->
-            if (range.isEmpty() || range.first < 0 || range.last >= text.length) return@mapNotNull null
-            val found = text.substring(range)
-            // It reports every currency; $12 must not become ₹12.
-            if (!rupeeMarker.containsMatchIn(found)) return@mapNotNull null
-            number.find(found)?.let { range to it.value }
-        }.filter { (range, _) ->
-            fromPatterns.none { (known, _) -> known.first <= range.last && range.first <= known.last }
+    private fun findAmounts(text: String, rules: EmailRules): List<Amount> {
+        val found = mutableListOf<Pair<IntRange, String>>()
+        for (match in rules.amountPatterns.flatMap { it.findAll(text) }) {
+            // "INR 450/-" fits two patterns but is one amount.
+            val known = found.any { (range, _) ->
+                range.first <= match.range.last && match.range.first <= range.last
+            }
+            if (!known) found += match.range to match.groupValues[1]
         }
 
-        return (fromPatterns + fromMlKit)
+        return found
             .sortedBy { (range, _) -> range.first }
             .mapNotNull { (range, digits) ->
                 val value = digits.replace(",", "").toDoubleOrNull()

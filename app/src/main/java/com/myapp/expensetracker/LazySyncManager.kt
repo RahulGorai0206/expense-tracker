@@ -130,8 +130,7 @@ class LazySyncManager(private val context: Context) {
             body = email.body.orEmpty(),
             rules = rules.email,
             ignoreCardBills = prefs.getBoolean("ignore_cc_bills", false),
-            cardBillPhrases = rules.creditCardBillPhrases,
-            findMoney = MlKitMoneyFinder::find
+            cardBillPhrases = rules.creditCardBillPhrases
         )
         return when (result) {
             is EmailTransactionParser.Result.Ignored -> Found.Nothing

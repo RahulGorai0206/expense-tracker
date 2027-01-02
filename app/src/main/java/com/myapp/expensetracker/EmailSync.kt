@@ -84,8 +84,7 @@ object EmailSync {
             body = message.body.orEmpty(),
             rules = rules.email,
             ignoreCardBills = prefs.getBoolean("ignore_cc_bills", false),
-            cardBillPhrases = rules.creditCardBillPhrases,
-            findMoney = MlKitMoneyFinder::find
+            cardBillPhrases = rules.creditCardBillPhrases
         )
         val senderName = senderName(message.sender.orEmpty())
         val ignored = ProcessedEmail(id, ProcessedEmail.IGNORED, date)

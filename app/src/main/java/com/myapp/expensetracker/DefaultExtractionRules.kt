@@ -20,7 +20,8 @@ object DefaultExtractionRules {
             debitPhrases = listOf("debited", "spent", "withdrawn", "deducted"),
             creditPhrases = listOf("credited", "received", "refunded"),
             amountPatterns = listOf(
-                Regex("""(?:Rs\.?|INR|₹)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE)
+                Regex("""(?:Rs\.?|INR|₹)\s*(\d+(?:,\d+)*(?:\.\d{1,2})?)""", RegexOption.IGNORE_CASE),
+                Regex("""(?<![\w.,/-])(\d+(?:,\d+)*(?:\.\d{1,2})?)\s*(?:(?:rupees?|rs|inr)\b(?!\s*[.:]?\s*\d)|/-)""", RegexOption.IGNORE_CASE)
             ),
             nonAmountWords = listOf("bal", "balance", "limit")
         )

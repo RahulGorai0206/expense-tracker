@@ -1,8 +1,8 @@
 {
   "schemaVersion": 2,
-  "version": 6,
+  "version": 7,
   "releasedAt": "2027-01-02",
-  "notes": "More Indian shops and services are sorted into categories by name.",
+  "notes": "Amounts are also found when the currency comes after the number, such as 450 rupees, 450 INR or 450/-.",
   "creditCardBillPhrases": [
     "total amount due",
     "minimum amount due",
@@ -250,7 +250,8 @@
       "sent"
     ],
     "amountPatterns": [
-      "(?:Rs\\.?|INR|₹)\\s*:?\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)"
+      "(?:Rs\\.?|INR|₹)\\s*:?\\s*(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)",
+      "(?<![\\w.,/-])(\\d+(?:,\\d+)*(?:\\.\\d{1,2})?)\\s*(?:(?:rupees?|rs|inr)\\b(?!\\s*[.:]?\\s*\\d)|/-)"
     ],
     "nonAmountWords": [
       "bal",
