@@ -81,6 +81,7 @@ object GmailClient {
             throw GmailException("Unexpected error: ${e.javaClass.simpleName}")
         }
         if (!response.success) throw GmailException(explain(response.error))
+        DeployedScript.record(context, response.script_version)
         return response
     }
 

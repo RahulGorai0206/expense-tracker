@@ -59,3 +59,37 @@ internal fun RemoteTransaction.toTransaction(): Transaction {
         syncStatus = "synced"
     )
 }
+
+/**
+ * The row to keep when a cloud record matches one already on the phone.
+ *
+ * @param sheetMissesEdits the sheet may still hold text from before an edit,
+ * dropped by a script older than version 4, so the phone's text is the newer.
+ * @param scriptSavesAllEdits the script can take that text now, so send it.
+ */
+internal fun mergeIntoLocal(
+    existing: Transaction,
+    incoming: Transaction,
+    sheetMissesEdits: Boolean,
+    scriptSavesAllEdits: Boolean
+): Transaction {
+    // An edit or deletion still waiting to upload is newer than the sheet.
+    if (existing.remoteId != null && existing.syncStatus != "synced") return existing
+
+    val merged = incoming.copy(
+        id = existing.id,
+        // For emails this identifies the message, which the sheet doesn't know.
+        bodyHash = if (incoming.body == existing.body) existing.bodyHash else incoming.bodyHash
+    )
+    val sameDetails = incoming.sender == existing.sender &&
+            incoming.body == existing.body && incoming.date == existing.date
+    if (!sheetMissesEdits || sameDetails) return merged
+
+    return merged.copy(
+        sender = existing.sender,
+        body = existing.body,
+        bodyHash = existing.bodyHash,
+        date = existing.date,
+        syncStatus = if (scriptSavesAllEdits) "failed" else "synced"
+    )
+}

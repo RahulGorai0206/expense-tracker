@@ -52,9 +52,15 @@ class SheetsSyncWorker(
         } else if (!transaction.remoteId.isNullOrBlank()) {
             // It's an update sync
             try {
-                GoogleSheetsLogger.update(transaction)
-                dao.updateSyncStatus(localId.toInt(), transaction.remoteId, "synced")
-                Result.success()
+                if (GoogleSheetsLogger.update(transaction)) {
+                    dao.updateSyncStatus(localId.toInt(), transaction.remoteId, "synced")
+                    Result.success()
+                } else {
+                    dao.updateSyncStatus(localId.toInt(), transaction.remoteId, "failed")
+                    // Some never succeed, such as a row deleted from the sheet by
+                    // hand. It stays "failed" and goes again with the next sync.
+                    if (runAttemptCount < MAX_UPDATE_RETRIES) Result.retry() else Result.failure()
+                }
             } catch (e: Exception) {
                 dao.updateSyncStatus(localId.toInt(), transaction.remoteId, "failed")
                 Result.retry()
@@ -75,5 +81,9 @@ class SheetsSyncWorker(
                 Result.retry()
             }
         }
+    }
+
+    private companion object {
+        const val MAX_UPDATE_RETRIES = 5
     }
 }

@@ -30,6 +30,9 @@ object EmailSource {
     private const val KEY_CHECKED_AT = "email_last_checked_at"
     private const val KEY_FOUND = "email_last_found"
     private const val KEY_ERROR = "email_last_error"
+    private const val KEY_FAILURES = "email_failures"
+    private const val KEY_FAILING_SINCE = "email_failing_since"
+    private const val KEY_ALERTED_AT = "email_alerted_at"
 
     /**
      * How far each check reaches back past the previous one, for emails that
@@ -82,25 +85,49 @@ object EmailSource {
             remove(KEY_LABEL)
         }
         EmailSyncWorker.cancel(context)
+        EmailTrackingAlert.clear(context)
     }
 
     private fun SharedPreferences.Editor.clearProgress() {
         remove(KEY_STARTED_AT)
         remove(KEY_CHECKED_AT)
         remove(KEY_FOUND)
-        remove(KEY_ERROR)
+        clearFailures()
     }
 
-    fun recordSuccess(context: Context, checkStartedAt: Long, found: Int) =
+    private fun SharedPreferences.Editor.clearFailures() {
+        remove(KEY_ERROR)
+        remove(KEY_FAILURES)
+        remove(KEY_FAILING_SINCE)
+        remove(KEY_ALERTED_AT)
+    }
+
+    fun recordSuccess(context: Context, checkStartedAt: Long, found: Int) {
         prefs(context).edit {
             putLong(KEY_CHECKED_AT, checkStartedAt)
             putInt(KEY_FOUND, found)
-            remove(KEY_ERROR)
+            clearFailures()
         }
+        EmailTrackingAlert.clear(context)
+    }
 
     /** The last-checked time stays put, so the next check covers this one's gap. */
-    fun recordFailure(context: Context, message: String) =
-        prefs(context).edit { putString(KEY_ERROR, message) }
+    fun recordFailure(context: Context, message: String) {
+        val prefs = prefs(context)
+        val now = System.currentTimeMillis()
+        val failures = prefs.getInt(KEY_FAILURES, 0) + 1
+        val failingSince = prefs.getLong(KEY_FAILING_SINCE, now)
+        val alertDue = EmailTrackingAlert.isDue(
+            failures, failingSince, prefs.getLong(KEY_ALERTED_AT, 0L), now
+        )
+        prefs.edit {
+            putString(KEY_ERROR, message)
+            putInt(KEY_FAILURES, failures)
+            putLong(KEY_FAILING_SINCE, failingSince)
+            if (alertDue) putLong(KEY_ALERTED_AT, now)
+        }
+        if (alertDue) EmailTrackingAlert.show(context, message)
+    }
 
     internal fun fetchSince(state: EmailSourceState): Long =
         maxOf(state.startedAt, state.lastCheckedAt - OVERLAP_MS)

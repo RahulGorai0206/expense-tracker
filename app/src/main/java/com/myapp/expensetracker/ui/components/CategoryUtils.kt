@@ -9,6 +9,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 
 data class CategoryInfo(val icon: ImageVector, val color: Color)
 
+/** Every category a transaction can have, in the order the forms offer them. */
+val TRANSACTION_CATEGORIES = listOf(
+    "Dining", "Shopping", "Transport", "Groceries", "Bills", "Entertainment", "Health", "Other"
+)
+
 @Composable
 fun getCategoryInfo(category: String): CategoryInfo {
     return when (category) {
@@ -17,6 +22,8 @@ fun getCategoryInfo(category: String): CategoryInfo {
         "Dining" -> CategoryInfo(Icons.Default.Restaurant, Color(0xFFFF8A65))
         "Shopping" -> CategoryInfo(Icons.Default.ShoppingBasket, Color(0xFFBA68C8))
         "Bills" -> CategoryInfo(Icons.Default.Receipt, Color(0xFFF06292))
+        "Entertainment" -> CategoryInfo(Icons.Default.Movie, Color(0xFFFFB74D))
+        "Health" -> CategoryInfo(Icons.Default.MedicalServices, Color(0xFF4DB6AC))
         else -> CategoryInfo(Icons.Default.Payments, Color(0xFF90A4AE))
     }
 }

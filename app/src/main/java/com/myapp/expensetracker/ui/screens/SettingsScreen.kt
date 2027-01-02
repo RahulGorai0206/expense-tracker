@@ -58,11 +58,13 @@ import com.myapp.expensetracker.GoogleSheetsLogger
 import com.myapp.expensetracker.LazySyncManager
 import com.myapp.expensetracker.R
 import android.content.ComponentName
+import com.myapp.expensetracker.DeployedScript
 import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ExpenseWidgetReceiver
 import com.myapp.expensetracker.PinnedWidgetReceiver
 import com.myapp.expensetracker.worker.LazySyncWorker
 import com.myapp.expensetracker.worker.UpdateCheckWorker
+import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.launch
 import java.util.Calendar
 import java.util.Date
@@ -607,6 +609,9 @@ fun SettingsScreen(
     }
     val sourceState by remember { EmailSource.observe(context) }
         .collectAsState(initial = remember { EmailSource.current(context) })
+    val scriptOutdated by remember {
+        EmailSource.observe(context).map { DeployedScript.isOutdated(context) }
+    }.collectAsState(initial = remember { DeployedScript.isOutdated(context) })
     var savedTags by remember { mutableStateOf(CloudSettingsBackupManager.getSavedTags(context)) }
 
     var updateAvailable by remember {
@@ -1052,9 +1057,17 @@ fun SettingsScreen(
             SettingsCategory("CLOUD & BACKUP") {
                 SettingsItem(
                     title = "Google Sheets Sync",
-                    subtitle = if (isCloudSaved) "Connected & Synchronized" else "Configure cloud backup",
+                    subtitle = when {
+                        !isCloudSaved -> "Configure cloud backup"
+                        scriptOutdated -> "Script update needed: copy the new code and redeploy"
+                        else -> "Connected & Synchronized"
+                    },
                     icon = Icons.Default.CloudSync,
-                    iconColor = if (isCloudSaved) Color(0xFF4CAF50) else MaterialTheme.colorScheme.primary,
+                    iconColor = when {
+                        !isCloudSaved -> MaterialTheme.colorScheme.primary
+                        scriptOutdated -> MaterialTheme.colorScheme.error
+                        else -> Color(0xFF4CAF50)
+                    },
                     onClick = { isCloudExpanded = !isCloudExpanded },
                     trailing = {
                         val rotation by animateFloatAsState(if (isCloudExpanded) 180f else 0f)

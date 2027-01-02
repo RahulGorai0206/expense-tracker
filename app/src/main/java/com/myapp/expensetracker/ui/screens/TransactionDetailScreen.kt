@@ -40,6 +40,7 @@ import androidx.core.net.toUri
 import com.myapp.expensetracker.AppDatabase
 import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.Transaction
+import com.myapp.expensetracker.ui.components.TRANSACTION_CATEGORIES
 import com.myapp.expensetracker.ui.components.getCategoryInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -499,7 +500,6 @@ fun EditTransactionDialog(
     var isDebit by remember { mutableStateOf(transaction.amount < 0) }
     val context = LocalContext.current
 
-    val categories = listOf("Dining", "Shopping", "Transport", "Groceries", "Bills", "Other")
     val savedTags = remember {
         CloudSettingsBackupManager.getSavedTags(context)
     }
@@ -595,7 +595,7 @@ fun EditTransactionDialog(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.spacedBy(8.dp)
                 ) {
-                    items(categories, key = { it }) { cat ->
+                    items(TRANSACTION_CATEGORIES, key = { it }) { cat ->
                         FilterChip(
                             selected = category == cat,
                             onClick = { category = cat },

@@ -3,6 +3,7 @@ package com.myapp.expensetracker
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertTrue
 import org.junit.Test
+import java.io.File
 
 class EmailSyncTest {
 
@@ -71,5 +72,33 @@ class EmailSyncTest {
         val tx = pending.toTransaction("Cleared")
         assertEquals("email", tx.type)
         assertEquals(7, tx.bodyHash)
+    }
+
+    @Test
+    fun `an alert needs several failures over an hour, then repeats daily`() {
+        val hour = 60 * 60 * 1000L
+        fun due(failures: Int, now: Long, alertedAt: Long = 0) =
+            EmailTrackingAlert.isDue(failures, failingSince = hour, alertedAt = alertedAt, now = now)
+
+        assertEquals(false, due(failures = 2, now = 5 * hour))
+        assertEquals(false, due(failures = 5, now = hour + 1))
+        assertEquals(true, due(failures = 3, now = 2 * hour))
+        assertEquals(false, due(failures = 9, now = 10 * hour, alertedAt = 2 * hour))
+        assertEquals(true, due(failures = 50, now = 26 * hour, alertedAt = 2 * hour))
+    }
+
+    @Test
+    fun `every category the rules assign can be chosen by hand`() {
+        val offered = com.myapp.expensetracker.ui.components.TRANSACTION_CATEGORIES
+        assertEquals(emptySet<String>(), ShippedRules.load().categories.keys - offered.toSet())
+    }
+
+    @Test
+    fun `the script's two version numbers agree`() {
+        val script = listOf("../scripts/apps-script.gs", "scripts/apps-script.gs")
+            .map(::File).first { it.exists() }.readText()
+        val reported = Regex("""var SCRIPT_VERSION = (\d+);""").find(script)!!.groupValues[1].toInt()
+        assertEquals(AppsScriptProvider.versionOf(script), reported)
+        assertTrue(reported >= DeployedScript.SAVES_ALL_EDITS)
     }
 }

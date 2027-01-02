@@ -156,4 +156,56 @@ class SyncMergeTest {
     fun `an unsigned row typed into the sheet as a debit is spending`() {
         assertEquals(-80.0, remote(80.0, "Debit").toTransaction().amount, 0.0)
     }
+
+    // ── Merging into a row already on the phone ──────────────────────────────
+
+    private val edited = Transaction(
+        id = 9, remoteId = "REC-1", syncStatus = "synced", sender = "New name", amount = -50.0,
+        date = 1L, body = "New note", bodyHash = 77, type = "manual"
+    )
+    private val fromSheet = edited.copy(
+        id = 0, sender = "Old name", body = "Old note", bodyHash = 5, category = "Dining"
+    )
+
+    @Test
+    fun `changes waiting to upload are never overwritten`() {
+        listOf("pending", "failed").forEach { status ->
+            val edit = edited.copy(syncStatus = status)
+            assertEquals(edit, mergeIntoLocal(edit, fromSheet, false, true))
+            val deletion = edit.copy(status = "deleted")
+            assertEquals(deletion, mergeIntoLocal(deletion, fromSheet, false, true))
+        }
+    }
+
+    @Test
+    fun `text an old script dropped is kept, and sent once the script can take it`() {
+        val kept = mergeIntoLocal(edited, fromSheet, sheetMissesEdits = true, scriptSavesAllEdits = false)
+        assertEquals("New name" to "New note", kept.sender to kept.body)
+        assertEquals("Dining", kept.category)
+        assertEquals("synced", kept.syncStatus)
+
+        val sent = mergeIntoLocal(edited, fromSheet, sheetMissesEdits = true, scriptSavesAllEdits = true)
+        assertEquals("New name", sent.sender)
+        assertEquals("failed", sent.syncStatus)
+    }
+
+    @Test
+    fun `after that, changes made in the sheet come through`() {
+        val merged = mergeIntoLocal(edited, fromSheet, sheetMissesEdits = false, scriptSavesAllEdits = true)
+        assertEquals("Old name", merged.sender)
+        assertEquals(9, merged.id)
+    }
+
+    @Test
+    fun `an email keeps its identity through a sync`() {
+        val merged = mergeIntoLocal(edited, edited.copy(id = 0, bodyHash = 5), false, true)
+        assertEquals(77, merged.bodyHash)
+    }
+
+    @Test
+    fun `a row uploaded but never told its cloud id is linked`() {
+        val merged = mergeIntoLocal(edited.copy(remoteId = null, syncStatus = "failed"), edited, false, true)
+        assertEquals("REC-1", merged.remoteId)
+        assertEquals("synced", merged.syncStatus)
+    }
 }

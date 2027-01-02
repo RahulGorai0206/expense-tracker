@@ -47,7 +47,6 @@ fun ManualTransactionBottomSheet(
     var selectedTag by remember { mutableStateOf("") }
     var date by remember { mutableStateOf(LocalDate.now()) }
 
-    val categories = listOf("Dining", "Shopping", "Transport", "Groceries", "Bills", "Other")
     val savedTags = remember {
         CloudSettingsBackupManager.getSavedTags(context)
     }
@@ -139,7 +138,7 @@ fun ManualTransactionBottomSheet(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
                 contentPadding = PaddingValues(horizontal = 4.dp)
             ) {
-                items(categories, key = { it }) { cat ->
+                items(TRANSACTION_CATEGORIES, key = { it }) { cat ->
                     FilterChip(
                         selected = category == cat,
                         onClick = { category = cat },

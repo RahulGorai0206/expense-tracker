@@ -74,7 +74,8 @@ data class GmailResponse(
     /** Missing from script version 2, which only listed "Expense" labels. */
     val all_labels: Boolean? = null,
     val messages: List<GmailMessage?>? = null,
-    val has_more: Boolean? = null
+    val has_more: Boolean? = null,
+    val script_version: Int? = null
 )
 
 data class GmailMessage(
@@ -90,7 +91,9 @@ data class GoogleSheetResponse(
     val action: String? = null,
     val records: List<RemoteTransaction>? = null,
     val settings: CloudSettingsBackup? = null,
-    val error: String? = null
+    val error: String? = null,
+    /** Missing from scripts older than version 4. */
+    val script_version: Int? = null
 )
 
 data class RemoteTransaction(

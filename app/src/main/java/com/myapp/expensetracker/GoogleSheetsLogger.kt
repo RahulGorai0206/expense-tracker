@@ -123,14 +123,15 @@ object GoogleSheetsLogger {
         }
     }
 
-    suspend fun update(transaction: Transaction) {
-        val loggerApi = api ?: return
-        val url = currentUrl ?: return
-        val remoteId = transaction.remoteId ?: return
+    /** Returns whether the sheet has the change. */
+    suspend fun update(transaction: Transaction): Boolean {
+        val loggerApi = api ?: return false
+        val url = currentUrl ?: return false
+        val remoteId = transaction.remoteId ?: return false
         val key = apiKey
-        if (url.isBlank() || key.isNullOrBlank()) return
+        if (url.isBlank() || key.isNullOrBlank()) return false
 
-        try {
+        return try {
             loggerApi.postAction(
                 url = url,
                 action = "update",
@@ -146,9 +147,10 @@ object GoogleSheetsLogger {
                 latitude = transaction.latitude,
                 longitude = transaction.longitude,
                 apiKey = apiKey
-            )
+            ).success
         } catch (e: Exception) {
             e.printStackTrace()
+            false
         }
     }
 
@@ -240,6 +242,10 @@ object GoogleSheetsLogger {
 
             val response = loggerApi.getRecords(url, apiKey = key)
             if (response.success && response.records != null) {
+                DeployedScript.record(context, response.script_version)
+                val scriptSavesAllEdits =
+                    (response.script_version ?: 0) >= DeployedScript.SAVES_ALL_EDITS
+                val sheetMissesEdits = !DeployedScript.sheetHasAllEdits(context)
                 val db = AppDatabase.getDatabase(context)
                 val dao = db.transactionDao()
 
@@ -278,7 +284,11 @@ object GoogleSheetsLogger {
                                 }
 
                                 // Known row — update in place, keeping its local id.
-                                existing != null -> dao.insert(incoming.copy(id = existing.id))
+                                existing != null -> dao.insert(
+                                    mergeIntoLocal(
+                                        existing, incoming, sheetMissesEdits, scriptSavesAllEdits
+                                    )
+                                )
 
                                 // New to this device.
                                 else -> dao.insert(incoming)
@@ -287,6 +297,8 @@ object GoogleSheetsLogger {
                         }
                     }
 
+                    if (scriptSavesAllEdits) DeployedScript.markSheetHasAllEdits(context)
+                    uploadUnsynced(context)
                     enqueueWidgetUpdate(context)
                     null // Success
                 } else {
@@ -299,6 +311,28 @@ object GoogleSheetsLogger {
             e.printStackTrace()
             "Connection error: ${e.localizedMessage}"
         }
+    }
+
+    /** Sends every change still waiting, including ones an earlier attempt lost. */
+    private suspend fun uploadUnsynced(context: Context) {
+        val workManager = androidx.work.WorkManager.getInstance(context)
+        AppDatabase.getDatabase(context).transactionDao().getAllTransactionsNeedingSync()
+            .forEach { transaction ->
+                workManager.enqueueUniqueWork(
+                    "sync_${transaction.id}",
+                    androidx.work.ExistingWorkPolicy.KEEP,
+                    androidx.work.OneTimeWorkRequestBuilder<com.myapp.expensetracker.worker.SheetsSyncWorker>()
+                        .setConstraints(
+                            androidx.work.Constraints.Builder()
+                                .setRequiredNetworkType(androidx.work.NetworkType.CONNECTED)
+                                .build()
+                        )
+                        .setInputData(
+                            androidx.work.workDataOf("TRANSACTION_ID" to transaction.id.toLong())
+                        )
+                        .build()
+                )
+            }
     }
 
     fun logAsync(context: Context, transaction: Transaction, localId: Long) {

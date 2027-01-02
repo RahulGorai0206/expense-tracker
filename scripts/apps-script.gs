@@ -1,5 +1,7 @@
-// SCRIPT_VERSION: 3
-// (Read by the app to tell which copy is newer. Increase it on every change.)
+// SCRIPT_VERSION: 4
+// (Read by the app to tell which copy is newer. Increase it on every change,
+// together with the variable below.)
+var SCRIPT_VERSION = 4;
 
 // ============================================================
 //  CONFIGURATION
@@ -172,6 +174,9 @@ function handleUpdate(params) {
 
   var row = data[rowIndex];
   if (params.amount !== undefined) row[COL.AMOUNT - 1] = Number(params.amount);
+  if (params.sender !== undefined) row[COL.SENDER - 1] = params.sender;
+  if (params.body !== undefined) row[COL.BODY - 1] = params.body;
+  if (params.date !== undefined) row[COL.DATE - 1] = Number(params.date);
   if (params.category !== undefined) row[COL.CATEGORY - 1] = params.category;
   if (params.tag !== undefined) row[COL.TAG - 1] = params.tag;
   if (params.status !== undefined) row[COL.STATUS - 1] = params.status;
@@ -469,6 +474,6 @@ function buildEmptyRow() {
 
 function generateId() { return "REC-" + new Date().getTime() + "-" + Math.floor(Math.random() * 1000); }
 function requireParams(p, f) { f.forEach(function(x) { if (!p[x]) throw new Error("Missing: " + x); }); }
-function respond(p) { return ContentService.createTextOutput(JSON.stringify(p)).setMimeType(ContentService.MimeType.JSON); }
+function respond(p) { p.script_version = SCRIPT_VERSION; return ContentService.createTextOutput(JSON.stringify(p)).setMimeType(ContentService.MimeType.JSON); }
 function respondError(m) { return respond({ success: false, error: m }); }
 function respondLegacy(m) { return ContentService.createTextOutput(m).setMimeType(ContentService.MimeType.TEXT); }
