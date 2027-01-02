@@ -21,6 +21,7 @@ import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import com.myapp.expensetracker.AppDatabase
+import com.myapp.expensetracker.DailyBudgetWidgetReceiver
 import com.myapp.expensetracker.EmailSource
 import com.myapp.expensetracker.ExpenseWidgetReceiver
 import com.myapp.expensetracker.LazySyncManager
@@ -194,8 +195,8 @@ class FeatureNudgeWorker(
 
         fun hasHomeWidget(context: Context): Boolean {
             val widgetManager = AppWidgetManager.getInstance(context)
-            val componentName = ComponentName(context, ExpenseWidgetReceiver::class.java)
-            return widgetManager.getAppWidgetIds(componentName).isNotEmpty()
+            return listOf(ExpenseWidgetReceiver::class.java, DailyBudgetWidgetReceiver::class.java)
+                .any { widgetManager.getAppWidgetIds(ComponentName(context, it)).isNotEmpty() }
         }
     }
 }

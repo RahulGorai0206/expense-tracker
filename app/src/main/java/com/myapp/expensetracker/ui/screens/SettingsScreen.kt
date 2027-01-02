@@ -49,6 +49,7 @@ import com.myapp.expensetracker.BackupResult
 import com.myapp.expensetracker.BackupScope
 import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.CrashReporter
+import com.myapp.expensetracker.DailyBudgetWidgetReceiver
 import com.myapp.expensetracker.AppsScriptProvider
 import com.myapp.expensetracker.ExtractionRulesRepository
 import com.myapp.expensetracker.RemoteResource
@@ -1450,54 +1451,22 @@ fun SettingsScreen(
 
         // --- INTERFACE ---
         item {
-            SettingsCategory("HOME SCREEN WIDGET") {
+            SettingsCategory("HOME SCREEN WIDGETS") {
                 SettingsItem(
-                    title = "Add Widget to Home Screen",
-                    subtitle = "Pin the expense tracker to your home screen",
+                    title = "Add Total Expense Widget",
+                    subtitle = "This month's spending and the last transaction",
                     icon = Icons.Default.Widgets,
-                    onClick = {
-                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
-                            val appWidgetManager =
-                                context.getSystemService(AppWidgetManager::class.java)
-                            val myProvider = ComponentName(context, ExpenseWidgetReceiver::class.java)
-
-                            if (appWidgetManager != null && appWidgetManager.isRequestPinAppWidgetSupported) {
-                                val successCallback = PendingIntent.getBroadcast(
-                                    context,
-                                    0,
-                                    Intent(context, PinnedWidgetReceiver::class.java),
-                                    PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
-                                )
-
-                                val pinned = appWidgetManager.requestPinAppWidget(
-                                    myProvider,
-                                    null,
-                                    successCallback
-                                )
-                                if (!pinned) {
-                                    // Some launchers (OnePlus, Realme) silently reject.
-                                    // Fallback: guide user to the manual widget picker.
-                                    Toast.makeText(
-                                        context,
-                                        "Long-press your home screen → Widgets → Expense Tracker",
-                                        Toast.LENGTH_LONG
-                                    ).show()
-                                }
-                            } else {
-                                Toast.makeText(
-                                    context,
-                                    "Long-press your home screen → Widgets → Expense Tracker",
-                                    Toast.LENGTH_LONG
-                                ).show()
-                            }
-                        } else {
-                            Toast.makeText(
-                                context,
-                                "Long-press your home screen → Widgets → Expense Tracker",
-                                Toast.LENGTH_LONG
-                            ).show()
-                        }
-                    }
+                    onClick = { pinWidget(context, ExpenseWidgetReceiver::class.java) }
+                )
+                HorizontalDivider(
+                    modifier = Modifier.padding(vertical = 8.dp),
+                    color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f)
+                )
+                SettingsItem(
+                    title = "Add Daily Budget Widget",
+                    subtitle = "What you can spend today, and what's left of it",
+                    icon = Icons.Default.Today,
+                    onClick = { pinWidget(context, DailyBudgetWidgetReceiver::class.java) }
                 )
             }
         }
@@ -1864,4 +1833,24 @@ private fun EditAppUserNameDialog(
         dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
         shape = RoundedCornerShape(28.dp)
     )
+}
+
+private fun pinWidget(context: Context, receiver: Class<*>) {
+    val manager = context.getSystemService(AppWidgetManager::class.java)
+    val onPinned = PendingIntent.getBroadcast(
+        context,
+        0,
+        Intent(context, PinnedWidgetReceiver::class.java),
+        PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+    )
+    val asked = manager != null && manager.isRequestPinAppWidgetSupported &&
+            manager.requestPinAppWidget(ComponentName(context, receiver), null, onPinned)
+    if (!asked) {
+        // Some launchers (OnePlus, Realme) refuse, so point to the manual way.
+        Toast.makeText(
+            context,
+            "Long-press your home screen → Widgets → Expense Tracker",
+            Toast.LENGTH_LONG
+        ).show()
+    }
 }

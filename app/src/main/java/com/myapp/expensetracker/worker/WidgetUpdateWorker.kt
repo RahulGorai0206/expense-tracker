@@ -3,7 +3,7 @@ package com.myapp.expensetracker.worker
 import android.content.Context
 import androidx.work.CoroutineWorker
 import androidx.work.WorkerParameters
-import com.myapp.expensetracker.updateExpenseWidget
+import com.myapp.expensetracker.updateWidgets
 
 class WidgetUpdateWorker(
     context: Context,
@@ -12,8 +12,7 @@ class WidgetUpdateWorker(
 
     override suspend fun doWork(): Result {
         return try {
-            // Call the existing suspend function that updates the widget
-            updateExpenseWidget(applicationContext)
+            updateWidgets(applicationContext)
             Result.success()
         } catch (e: Exception) {
             e.printStackTrace()

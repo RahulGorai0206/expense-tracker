@@ -95,5 +95,8 @@
     <string name="settings_app_version">App Version</string>
     <string name="settings_app_version_desc">Version %1$s</string>
 
+    <string name="widget_expense_name">Total Expense</string>
+    <string name="widget_daily_budget_name">Daily Budget</string>
+    <string name="widget_daily_budget_description">Shows how much you can spend today, and how much of it is left</string>
     <string name="widget_description">Shows your total expenses and last transaction at a glance</string>
 </resources>

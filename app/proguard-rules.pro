@@ -111,6 +111,7 @@
 -keep class com.myapp.expensetracker.NotificationReceiver { *; }
 -keep class com.myapp.expensetracker.BootReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseWidgetReceiver { *; }
+-keep class com.myapp.expensetracker.DailyBudgetWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.PinnedWidgetReceiver { *; }
 -keep class com.myapp.expensetracker.ExpenseApplication { *; }
 

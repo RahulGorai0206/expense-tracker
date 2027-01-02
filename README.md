@@ -70,6 +70,7 @@ dark/light theme system.
 
 | Feature                           | Description                                                                                                                                                                                       |
 |-----------------------------------|---------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------|
+| 📆 **Daily Budget Widget**        | Shows what you can spend today to stay inside the monthly budget, and how much of it is left; refreshes at midnight |
 | 📧 **Automatic Email Tracking**   | Reads new bank emails under a Gmail label you choose, about every 30 minutes, through your own Apps Script ([setup](docs/email-source.md)) |
 | 📊 **Advanced Analytics**         | Dedicated Analytics dashboard featuring 6-month bar charts, category breakdown donut charts, and dynamic daily average calculations across custom time ranges                                     |
 | 📅 **Historical Budgets**         | Persistent monthly budget history stored in Room DB, with an interactive bottom sheet for editing and reactive UI progress indicators                                                             |

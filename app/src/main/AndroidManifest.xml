@@ -40,6 +40,7 @@
         <receiver
             android:name=".ExpenseWidgetReceiver"
             android:enabled="true"
+            android:label="@string/widget_expense_name"
             android:exported="false">
             <intent-filter>
                 <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
@@ -47,6 +48,19 @@
             <meta-data
                 android:name="android.appwidget.provider"
                 android:resource="@xml/expense_widget_info" />
+        </receiver>
+
+        <receiver
+            android:name=".DailyBudgetWidgetReceiver"
+            android:enabled="true"
+            android:label="@string/widget_daily_budget_name"
+            android:exported="false">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/daily_budget_widget_info" />
         </receiver>
 
         <!-- Recovers unanswered transactions after a reboot or app update -->

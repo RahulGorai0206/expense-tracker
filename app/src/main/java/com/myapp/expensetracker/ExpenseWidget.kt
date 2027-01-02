@@ -8,6 +8,7 @@ import androidx.compose.ui.unit.sp
 import androidx.glance.GlanceId
 import androidx.glance.GlanceModifier
 import androidx.glance.appwidget.GlanceAppWidget
+import androidx.glance.appwidget.GlanceAppWidgetManager
 import androidx.glance.appwidget.GlanceAppWidgetReceiver
 import androidx.glance.appwidget.provideContent
 import androidx.glance.appwidget.updateAll
@@ -31,6 +32,7 @@ import androidx.glance.LocalSize
 import androidx.work.OneTimeWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.ExistingWorkPolicy
+import com.myapp.expensetracker.worker.WidgetMidnightWorker
 import com.myapp.expensetracker.worker.WidgetUpdateWorker
 import kotlin.math.abs
 
@@ -201,12 +203,20 @@ class ExpenseWidgetReceiver : GlanceAppWidgetReceiver() {
     override val glanceAppWidget: GlanceAppWidget = ExpenseWidget()
 }
 
-suspend fun updateExpenseWidget(context: Context) {
-    try {
-        ExpenseWidget().updateAll(context)
-    } catch (e: Exception) {
-        e.printStackTrace()
+/** Redraws every widget on the home screen. */
+suspend fun updateWidgets(context: Context) {
+    val manager = GlanceAppWidgetManager(context)
+    var anyPlaced = false
+    // Separately, so one failing doesn't leave the other out of date.
+    listOf(ExpenseWidget(), DailyBudgetWidget()).forEach { widget ->
+        try {
+            widget.updateAll(context)
+            if (manager.getGlanceIds(widget.javaClass).isNotEmpty()) anyPlaced = true
+        } catch (e: Exception) {
+            e.printStackTrace()
+        }
     }
+    if (anyPlaced) WidgetMidnightWorker.schedule(context)
 }
 
 fun enqueueWidgetUpdate(context: Context) {
