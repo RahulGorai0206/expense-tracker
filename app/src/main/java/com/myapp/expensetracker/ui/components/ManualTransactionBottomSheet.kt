@@ -24,6 +24,7 @@ import com.myapp.expensetracker.CloudSettingsBackupManager
 import com.myapp.expensetracker.Transaction
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.tasks.await
+import java.time.LocalDate
 
 @SuppressLint("MissingPermission")
 @OptIn(ExperimentalMaterial3Api::class)
@@ -44,6 +45,7 @@ fun ManualTransactionBottomSheet(
     var isCapturingLocation by remember { mutableStateOf(false) }
     var isDebit by remember { mutableStateOf(true) }
     var selectedTag by remember { mutableStateOf("") }
+    var date by remember { mutableStateOf(LocalDate.now()) }
 
     val categories = listOf("Dining", "Shopping", "Transport", "Groceries", "Bills", "Other")
     val savedTags = remember {
@@ -86,6 +88,8 @@ fun ManualTransactionBottomSheet(
                 modifier = Modifier.fillMaxWidth(),
                 leadingIcon = { Icon(Icons.Default.Store, null) }
             )
+
+            TransactionDateField(date = date, onDateChange = { date = it })
 
             OutlinedTextField(
                 value = body,
@@ -215,7 +219,7 @@ fun ManualTransactionBottomSheet(
                                 amount = if (isDebit) -doubleAmount else doubleAmount,
                                 sender = merchant,
                                 body = body,
-                                date = System.currentTimeMillis(),
+                                date = TransactionDate.timestamp(date),
                                 category = category,
                                 tag = selectedTag.trim(),
                                 type = "manual",
